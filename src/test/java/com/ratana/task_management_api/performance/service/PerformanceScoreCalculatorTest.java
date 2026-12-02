@@ -17,7 +17,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
-class PerformanceScoreCalculatorTest {
+public class PerformanceScoreCalculatorTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 30);
     private static final LocalDate CREATED = LocalDate.of(2026, 11, 1);
@@ -25,7 +25,8 @@ class PerformanceScoreCalculatorTest {
     private static final LocalDate EARLY = LocalDate.of(2026, 11, 15);
     private static final LocalDate LATE = LocalDate.of(2026, 11, 22);
 
-    static PerformanceProperties defaults(double lateWithReasonCredit) {
+    /** The default settings; shared with the award and leaderboard tests. */
+    public static PerformanceProperties defaults(double lateWithReasonCredit) {
         return new PerformanceProperties(ZoneId.of("Asia/Phnom_Penh"), 30, 25, 20, 15, 10, 25,
                 lateWithReasonCredit, true, 3, 5, 70, 0.75, 1, 1.5, 2);
     }

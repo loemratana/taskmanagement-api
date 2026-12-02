@@ -233,7 +233,7 @@ public class PerformanceScoreCalculator {
         return component != null ? component : Double.NaN;
     }
 
-    static Double round(Double value) {
+    public static Double round(Double value) {
         return value != null ? Math.round(value * 10) / 10.0 : null;
     }
 }

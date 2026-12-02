@@ -12,9 +12,13 @@ Checkstyle (`config/checkstyle/checkstyle.xml`) enforces the mechanical rules; `
 
 ### Services
 
-- A service is a concrete class (`TaskService`), not an interface plus `TaskServiceImpl`.
-- Add an interface only when there are several implementations (`NotificationSender`) or it wraps an
-  external system that tests replace with a fake (`StorageService`, `TelegramBotClient`).
+- Every `@Service` is an interface plus an implementation:
+  - `task/service/TaskService.java`: the interface, with the javadoc for each method.
+  - `task/service/impl/TaskServiceImpl.java`: `@Service class TaskServiceImpl implements TaskService`, `@Override` on each method.
+- Other classes depend on the interface (`private final TaskService taskService`), never on the `Impl`.
+- Constants, nested types and static helpers that callers use (`TaskAuditService.values(...)`) go on the interface.
+- Small `@Component` helpers in `service` (policies, resolvers, `PerformanceScoreCalculator`) stay plain classes.
+- Tests of an implementation live in its `impl` test package and are named after it (`TaskServiceImplTest`).
 - Constructor injection only (`@RequiredArgsConstructor` + `private final`), never `@Autowired` on fields.
 - Don't modify request DTOs inside a service; compute a local value instead.
 - Keep methods under 60 lines (Checkstyle enforces it). When a method does several things, give each a named private method.

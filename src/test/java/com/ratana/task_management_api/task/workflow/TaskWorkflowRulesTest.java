@@ -1,5 +1,7 @@
 package com.ratana.task_management_api.task.workflow;
 
+import com.ratana.task_management_api.task.service.impl.TaskAuthorizationServiceImpl;
+import com.ratana.task_management_api.task.service.impl.TaskPermissionServiceImpl;
 import com.ratana.task_management_api.task.enums.TaskStatus;
 import com.ratana.task_management_api.task.exception.InvalidTaskTransitionException;
 import com.ratana.task_management_api.task.exception.UnauthorizedTaskTransitionException;
@@ -8,7 +10,6 @@ import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.task.service.TaskAuthorizationService;
-import com.ratana.task_management_api.task.service.TaskPermissionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class TaskWorkflowRulesTest {
 
     @BeforeEach
     void setUp() {
-        authorization = new TaskAuthorizationService(new TaskPermissionService());
+        authorization = new TaskAuthorizationServiceImpl(new TaskPermissionServiceImpl());
         workflow = new TaskWorkflowService(new TaskStatusTransitionPolicy(authorization));
 
         admin = principal("ROLE_ADMIN", "tasks:assign:all", "tasks:update", "tasks:view:all",
