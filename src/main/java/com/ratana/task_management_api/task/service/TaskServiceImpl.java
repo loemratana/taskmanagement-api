@@ -84,66 +84,82 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     @Transactional
-    public TaskResponse createTask(CreateTaskRequest createTaskRequest, UserPrincipal userPrincipal) {
+    public TaskResponse createTask(CreateTaskRequest request, UserPrincipal userPrincipal) {
         UserPrincipal actor = resolveActor(userPrincipal);
         taskAuthorizationService.assertCanCreate(actor);
+        log.debug("User {} creating task \"{}\"", actor.getId(), request.getTitle());
 
-        log.debug("User {} creating task \"{}\"", actor.getId(), createTaskRequest.getTitle());
-        User creator = userRepository.findById(actor.getId())
-                .orElseThrow(() -> {
-                    log.warn("Task creation failed: creator {} not found", actor.getId());
-                    return new ResourceNotFoundException("Creator not found");
-                });
+        User creator = loadCreator(actor);
+        Audience audience = resolveAudience(request);
+        Task task = newTask(request, creator);
+        task.setDepartment(loadDepartment(request.getDepartmentId()));
 
-        List<UUID> memberIds = createTaskRequest.getAssigneeIds() == null ? List.of()
-                : createTaskRequest.getAssigneeIds().stream().filter(Objects::nonNull).distinct().toList();
-        int assignmentModes = (createTaskRequest.getAssigneeId() != null ? 1 : 0)
+        if (!audience.multiple()) {
+            return createSingleTask(task, request.getParentTaskId(), audience.assigneeId(), creator, actor);
+        }
+        List<User> people = resolvePeople(task, request, audience.memberIds(), creator, actor);
+        return request.getAssignmentMode() == AssignmentMode.SHARED
+                ? createSharedTask(task, request, people, creator)
+                : createGroupTask(task, request, people, creator);
+    }
+
+    /**
+     * Who a new task goes to. Multiple: the listed members, the whole department or a position.
+     * Otherwise at most one assignee.
+     */
+    private record Audience(boolean multiple, UUID assigneeId, List<UUID> memberIds) {
+        static Audience single(UUID assigneeId) {
+            return new Audience(false, assigneeId, List.of());
+        }
+    }
+
+    /** Reads the request's mutually exclusive assignee fields; a one-person list is just a normal task. */
+    private static Audience resolveAudience(CreateTaskRequest request) {
+        List<UUID> memberIds = request.getAssigneeIds() == null ? List.of()
+                : request.getAssigneeIds().stream().filter(Objects::nonNull).distinct().toList();
+        int assignmentModes = (request.getAssigneeId() != null ? 1 : 0)
                 + (memberIds.isEmpty() ? 0 : 1)
-                + (createTaskRequest.wholeDepartment() ? 1 : 0)
-                + (createTaskRequest.getAssignPositionId() != null ? 1 : 0);
+                + (request.wholeDepartment() ? 1 : 0)
+                + (request.getAssignPositionId() != null ? 1 : 0);
         if (assignmentModes > 1) {
             throw new BadRequestException(
                     "Use only one of assigneeId, assigneeIds, assignWholeDepartment or assignPositionId.");
         }
-        // A one-person list is just a normal task.
         if (memberIds.size() == 1) {
-            createTaskRequest.setAssigneeId(memberIds.get(0));
-            memberIds = List.of();
+            return Audience.single(memberIds.get(0));
         }
-        boolean multiple = !memberIds.isEmpty() || createTaskRequest.wholeDepartment()
-                || createTaskRequest.getAssignPositionId() != null;
-        if (multiple && createTaskRequest.getParentTaskId() != null) {
+        boolean multiple = !memberIds.isEmpty() || request.wholeDepartment() || request.getAssignPositionId() != null;
+        if (!multiple) {
+            return Audience.single(request.getAssigneeId());
+        }
+        if (request.getParentTaskId() != null) {
             throw new BadRequestException("A task for several people cannot be a subtask.");
         }
-        boolean shared = createTaskRequest.getAssignmentMode() == AssignmentMode.SHARED;
+        return new Audience(true, null, memberIds);
+    }
 
-        Task task = taskMapper.toEntity(createTaskRequest);
+    private User loadCreator(UserPrincipal actor) {
+        return userRepository.findById(actor.getId())
+                .orElseThrow(() -> {
+                    log.warn("Task creation failed: creator {} not found", actor.getId());
+                    return new ResourceNotFoundException("Creator not found");
+                });
+    }
+
+    /** A new TODO task from the request's fields, created by {@code creator}. */
+    private Task newTask(CreateTaskRequest request, User creator) {
+        Task task = taskMapper.toEntity(request);
         task.setCreator(creator);
         task.setStatus(TaskStatus.TODO);
-        task.setDepartment(loadDepartment(createTaskRequest.getDepartmentId()));
+        return task;
+    }
 
-        if (multiple) {
-            List<User> people = resolvePeople(task, createTaskRequest, memberIds, creator, actor);
-            return shared
-                    ? createSharedTask(task, createTaskRequest, people, creator)
-                    : createGroupTask(task, createTaskRequest, people, creator);
-        }
-
-        Task parent = null;
-        if (createTaskRequest.getParentTaskId() != null) {
-            parent = loadParentForNewSubtask(createTaskRequest, actor);
-            task.setParentTask(parent);
-            if (parent.isGroupTask()) {
-                task.setDepartment(parent.getDepartment());   // members share the group's department
-            }
-        }
-
-        if (createTaskRequest.getAssigneeId() != null) {
-            User assignee = loadUser(createTaskRequest.getAssigneeId(), "Assignee not found");
-            assertAssignable(assignee);
-            taskAuthorizationService.assertCanAssign(actor, task, assignee);
-            task.setAssignee(assignee);
-            task.setAssignedBy(creator);
+    /** A task for at most one person, optionally a subtask (or a new member of a group task). */
+    private TaskResponse createSingleTask(Task task, UUID parentTaskId, UUID assigneeId,
+                                          User creator, UserPrincipal actor) {
+        Task parent = parentTaskId == null ? null : attachToParent(task, parentTaskId, assigneeId, actor);
+        if (assigneeId != null) {
+            assignOnCreate(task, assigneeId, creator, actor);
         }
 
         Task saved = taskRepository.save(task);
@@ -157,17 +173,40 @@ public class TaskServiceImpl implements TaskService {
                 "dueDate", saved.getDueDate()));
 
         if (parent != null) {
-            parent.getSubtasks().add(saved);
-            if (parent.isGroupTask()) {
-                taskAuditService.record(parent, creator.getId(), TaskAuditAction.GROUP_MEMBER_ADDED,
-                        TaskAuditService.values("userId", idOf(saved.getAssignee()), "subtaskId", saved.getId()));
-                taskGroupService.sync(parent, creator.getId());   // a new TODO member reopens a closed group
-            }
+            addToParent(parent, saved, creator);
         }
         if (saved.getAssignee() != null) {
             publishAssigned(saved, creator.getId(), creator.getFullName());
         }
         return taskMapper.toResponse(saved);
+    }
+
+    /** Validates and sets the parent of a new subtask; members of a group share the group's department. */
+    private Task attachToParent(Task task, UUID parentTaskId, UUID assigneeId, UserPrincipal actor) {
+        Task parent = loadParentForNewSubtask(parentTaskId, assigneeId, actor);
+        task.setParentTask(parent);
+        if (parent.isGroupTask()) {
+            task.setDepartment(parent.getDepartment());
+        }
+        return parent;
+    }
+
+    private void assignOnCreate(Task task, UUID assigneeId, User creator, UserPrincipal actor) {
+        User assignee = loadUser(assigneeId, "Assignee not found");
+        assertAssignable(assignee);
+        taskAuthorizationService.assertCanAssign(actor, task, assignee);
+        task.setAssignee(assignee);
+        task.setAssignedBy(creator);
+    }
+
+    /** Links a saved subtask to its parent; a new group member is audited and reopens a closed group. */
+    private void addToParent(Task parent, Task subtask, User creator) {
+        parent.getSubtasks().add(subtask);
+        if (parent.isGroupTask()) {
+            taskAuditService.record(parent, creator.getId(), TaskAuditAction.GROUP_MEMBER_ADDED,
+                    TaskAuditService.values("userId", idOf(subtask.getAssignee()), "subtaskId", subtask.getId()));
+            taskGroupService.sync(parent, creator.getId());
+        }
     }
 
     /**
@@ -253,9 +292,7 @@ public class TaskServiceImpl implements TaskService {
 
         List<Task> created = new ArrayList<>();
         for (User member : members) {
-            Task subtask = taskMapper.toEntity(request);
-            subtask.setCreator(creator);
-            subtask.setStatus(TaskStatus.TODO);
+            Task subtask = newTask(request, creator);
             subtask.setDepartment(savedGroup.getDepartment());
             subtask.setParentTask(savedGroup);
             subtask.setAssignee(member);
@@ -290,8 +327,8 @@ public class TaskServiceImpl implements TaskService {
      * Parent of a subtask being created: active, not itself a subtask, and plannable by the actor.
      * A group parent also needs an assignee (the member being added) who isn't already a member.
      */
-    private Task loadParentForNewSubtask(CreateTaskRequest request, UserPrincipal actor) {
-        Task parent = loadTask(request.getParentTaskId());
+    private Task loadParentForNewSubtask(UUID parentTaskId, UUID assigneeId, UserPrincipal actor) {
+        Task parent = loadTask(parentTaskId);
         if (!parent.isActive()) {
             throw new BadRequestException("The parent task is archived.");
         }
@@ -302,13 +339,13 @@ public class TaskServiceImpl implements TaskService {
             throw new UnauthorizedTaskAccessException("You cannot add subtasks to this task.");
         }
         if (parent.isGroupTask()) {
-            if (request.getAssigneeId() == null) {
+            if (assigneeId == null) {
                 throw new BadRequestException("Adding someone to a group task requires assigneeId.");
             }
             boolean alreadyMember = parent.getSubtasks().stream()
                     .filter(Task::isActive)
                     .anyMatch(subtask -> subtask.getAssignee() != null
-                            && subtask.getAssignee().getId().equals(request.getAssigneeId()));
+                            && subtask.getAssignee().getId().equals(assigneeId));
             if (alreadyMember) {
                 throw new BadRequestException("This person is already a member of the group task.");
             }

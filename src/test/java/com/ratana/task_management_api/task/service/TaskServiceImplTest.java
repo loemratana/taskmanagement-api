@@ -38,6 +38,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -168,6 +169,68 @@ public class TaskServiceImplTest {
         verify(taskAuthorizationService).assertCanAssign(eq(actor), any(Task.class), eq(assignee));
         verify(eventPublisher).publishEvent(any(TaskEvent.class));
         assertThat(taskEntity.getAssignee()).isEqualTo(assignee);
+    }
+
+    @Test
+    @DisplayName("createTask – a one-person assigneeIds list is a normal assigned task; the request is not modified")
+    void createTask_onePersonList_isSingleAssignee() {
+        CreateTaskRequest request = new CreateTaskRequest();
+        request.setTitle("New Task");
+        request.setDepartmentId(departmentId);
+        request.setAssigneeIds(List.of(assigneeId));
+
+        User creator = new User();
+        creator.setId(actorId);
+        Department department = new Department();
+        department.setId(departmentId);
+        User assignee = new User();
+        assignee.setId(assigneeId);
+        Task taskEntity = new Task();
+        Task savedTask = new Task();
+        savedTask.setId(taskId);
+        savedTask.setAssignee(assignee);
+
+        when(taskMapper.toEntity(request)).thenReturn(taskEntity);
+        when(userRepository.findById(actorId)).thenReturn(Optional.of(creator));
+        when(userRepository.findById(assigneeId)).thenReturn(Optional.of(assignee));
+        when(departmentRepository.findById(departmentId)).thenReturn(Optional.of(department));
+        when(taskRepository.save(any(Task.class))).thenReturn(savedTask);
+        when(taskMapper.toResponse(savedTask)).thenReturn(new TaskResponse());
+
+        taskService.createTask(request, actor);
+
+        assertThat(taskEntity.getAssignee()).isEqualTo(assignee);
+        assertThat(taskEntity.isGroupTask()).isFalse();
+        verify(eventPublisher).publishEvent(any(TaskEvent.class));
+        assertThat(request.getAssigneeId()).isNull();
+    }
+
+    @Test
+    @DisplayName("createTask – more than one way of choosing assignees is rejected")
+    void createTask_twoAssignmentModes_rejected() {
+        CreateTaskRequest request = new CreateTaskRequest();
+        request.setAssigneeId(assigneeId);
+        request.setAssigneeIds(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        when(userRepository.findById(actorId)).thenReturn(Optional.of(new User()));
+
+        assertThatThrownBy(() -> taskService.createTask(request, actor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Use only one of");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createTask – a task for several people cannot be a subtask")
+    void createTask_multiplePeopleAsSubtask_rejected() {
+        CreateTaskRequest request = new CreateTaskRequest();
+        request.setAssigneeIds(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        request.setParentTaskId(UUID.randomUUID());
+        when(userRepository.findById(actorId)).thenReturn(Optional.of(new User()));
+
+        assertThatThrownBy(() -> taskService.createTask(request, actor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("cannot be a subtask");
+        verify(taskRepository, never()).save(any());
     }
 
     @Test
