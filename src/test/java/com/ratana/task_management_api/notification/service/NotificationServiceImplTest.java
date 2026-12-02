@@ -2,6 +2,7 @@ package com.ratana.task_management_api.notification.service;
 
 import com.ratana.task_management_api.notification.dto.request.NotificationRequest;
 import com.ratana.task_management_api.notification.enums.NotificationChannel;
+import com.ratana.task_management_api.notification.enums.NotificationPriority;
 import com.ratana.task_management_api.notification.enums.NotificationType;
 import com.ratana.task_management_api.task.event.TaskEvent;
 import com.ratana.task_management_api.task.event.TaskEventType;
@@ -266,6 +267,43 @@ class NotificationServiceImplTest {
         assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(assigneeId, collaborator);
         assertThat(sent.get(0).getTitle()).isEqualTo("Task Cancelled");
         assertThat(sent.get(0).getMessage()).isEqualTo("Alice cancelled \"Write report\": Client dropped it");
+    }
+
+    @Test
+    @DisplayName("Manager reopens a finished task -> the wording says reopened")
+    void reopenedByManager_wording() {
+        TaskEvent reopened = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
+                actorId, "Alice", assigneeId, creatorId, "DONE", "TODO", null, null, null, null, null, List.of());
+        NotificationRequest sent = handleAndCaptureAll(reopened).get(0);
+        assertThat(sent.getTitle()).isEqualTo("Task Reopened");
+        assertThat(sent.getMessage()).isEqualTo("Alice reopened \"Write report\"");
+    }
+
+    @Test
+    @DisplayName("Manager closes an approved task -> the wording says closed")
+    void closedByManager_wording() {
+        TaskEvent closed = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
+                actorId, "Alice", assigneeId, creatorId, "APPROVED", "DONE", null, null, null, null, null, List.of());
+        NotificationRequest sent = handleAndCaptureAll(closed).get(0);
+        assertThat(sent.getTitle()).isEqualTo("Task Closed");
+        assertThat(sent.getMessage()).isEqualTo("Alice closed \"Write report\"");
+    }
+
+    @Test
+    @DisplayName("Assignee unblocks a task -> the creator and the assignee's manager are told")
+    void unblockedByAssignee_notifiesCreatorAndManager() {
+        UUID managerId = givenManagerOf(actorId);
+        TaskEvent event = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
+                actorId, "Dara", actorId, creatorId, "BLOCKED", "IN_PROGRESS", null,
+                null, null, null, null, List.of());
+
+        List<NotificationRequest> sent = handleAndCaptureAll(event);
+
+        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, managerId);
+        assertThat(sent.get(0).getTitle()).isEqualTo("Task Unblocked");
+        assertThat(sent.get(0).getMessage())
+                .isEqualTo("✅ Dara unblocked \"Write report\" and is working on it again");
+        assertThat(sent.get(0).getPriority()).isEqualTo(NotificationPriority.NORMAL);
     }
 
     @Test

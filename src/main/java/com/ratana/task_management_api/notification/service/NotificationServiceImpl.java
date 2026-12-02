@@ -57,6 +57,20 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional
     public NotificationResponse send(NotificationRequest request) {
+        requireParticipants(request);
+        log.info("Sending notification type={} recipient={} title={}",
+                request.getType(), request.getRecipientId(), request.getTitle());
+
+        Notification notification = notificationRepository.save(newNotification(request));
+        List<NotificationChannel> channels = channelsFor(request);
+        createPendingDeliveries(notification, channels);
+        log.debug("Notification {} saved with deliveries on channels {}", notification.getId(), channels);
+
+        dispatchAfterCommit(notification.getId());
+        return toResponse(notification);
+    }
+
+    private static void requireParticipants(NotificationRequest request) {
         if (request.getRecipientId() == null) {
             log.warn("Notification rejected: recipient id is null (type={})", request.getType());
             throw new ValidationException("Recipient ID cannot be null.");
@@ -65,11 +79,10 @@ public class NotificationServiceImpl implements NotificationService {
             log.warn("Notification rejected: sender id is null (type={})", request.getType());
             throw new ValidationException("Sender ID cannot be null.");
         }
+    }
 
-        log.info("Sending notification type={} recipient={} title={}",
-                request.getType(), request.getRecipientId(), request.getTitle());
-
-        Notification notification = Notification.builder()
+    private static Notification newNotification(NotificationRequest request) {
+        return Notification.builder()
                 .recipientId(request.getRecipientId())
                 .senderId(request.getSenderId())
                 .title(request.getTitle())
@@ -81,25 +94,26 @@ public class NotificationServiceImpl implements NotificationService {
                 .metadata(request.getMetadata() != null ? request.getMetadata() : new HashMap<>())
                 .status(NotificationStatus.PENDING)
                 .build();
+    }
 
-        notification = notificationRepository.save(notification);
-
-        List<NotificationChannel> enabledChannels = resolveEnabledChannels(
-                request.getRecipientId(), request.getType());
-
+    /** The recipient's preferred channels, plus any forced ones, limited to the allowed ones. */
+    private List<NotificationChannel> channelsFor(NotificationRequest request) {
+        List<NotificationChannel> channels = resolveEnabledChannels(request.getRecipientId(), request.getType());
         if (request.getForcedChannels() != null) {
             for (NotificationChannel channel : request.getForcedChannels()) {
-                if (!enabledChannels.contains(channel)) {
-                    enabledChannels.add(channel);
+                if (!channels.contains(channel)) {
+                    channels.add(channel);
                 }
             }
         }
-
         if (request.getAllowedChannels() != null) {
-            enabledChannels.retainAll(request.getAllowedChannels());
+            channels.retainAll(request.getAllowedChannels());
         }
+        return channels;
+    }
 
-        for (NotificationChannel channel : enabledChannels) {
+    private void createPendingDeliveries(Notification notification, List<NotificationChannel> channels) {
+        for (NotificationChannel channel : channels) {
             deliveryRepository.save(NotificationDelivery.builder()
                     .notification(notification)
                     .channel(channel)
@@ -107,10 +121,10 @@ public class NotificationServiceImpl implements NotificationService {
                     .attempts(0)
                     .build());
         }
-        log.debug("Notification {} saved with deliveries on channels {}", notification.getId(), enabledChannels);
+    }
 
-        // Dispatch only after this TX commits so async workers see persisted rows
-        final UUID notificationId = notification.getId();
+    /** Dispatch only after this transaction commits, so the async workers see the saved rows. */
+    private void dispatchAfterCommit(UUID notificationId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
@@ -120,8 +134,6 @@ public class NotificationServiceImpl implements NotificationService {
                                 () -> log.warn("Notification {} vanished before dispatch", notificationId));
             }
         });
-
-        return toResponse(notification);
     }
 
     /*
@@ -243,7 +255,6 @@ public class NotificationServiceImpl implements NotificationService {
                 .build();
     }
 
-    /** Notifies the assignee, or the creator if the assignee wrote it — never the commenter. */
     /** Everyone on the task (assignee, collaborators, creator) except the comment's author. */
     private List<NotificationRequest> commentAdded(TaskEvent event) {
         Set<UUID> recipients = new LinkedHashSet<>();
@@ -276,64 +287,80 @@ public class NotificationServiceImpl implements NotificationService {
     private List<NotificationRequest> statusChanged(TaskEvent event) {
         boolean byAssignee = event.actorId().equals(event.assigneeId())
                 || event.collaboratorIds().contains(event.actorId());
-        String reason = event.commentContent();
-        boolean blocked = TaskStatus.BLOCKED.name().equals(event.newStatus());
-        boolean unblocked = TaskStatus.BLOCKED.name().equals(event.oldStatus()) && !blocked;
+        Map<String, Object> metadata = statusMetadata(event);
+        return byAssignee ? blockingChanged(event, metadata) : statusChangedByOther(event, metadata);
+    }
+
+    private static Map<String, Object> statusMetadata(TaskEvent event) {
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("oldStatus", event.oldStatus());
         metadata.put("newStatus", event.newStatus());
-        if (reason != null) {
-            metadata.put("reason", reason);
+        if (event.commentContent() != null) {
+            metadata.put("reason", event.commentContent());
         }
+        return metadata;
+    }
 
-        if (byAssignee) {
-            if (!blocked && !unblocked) {
-                return List.of();
-            }
-            String message = blocked
-                    ? "🚫 " + event.actorName() + " blocked \"" + event.taskTitle() + "\""
-                            + (reason != null ? ": " + preview(reason) : "")
-                    : "✅ " + event.actorName() + " unblocked \"" + event.taskTitle() + "\" and is working on it again";
-            return watchersOf(event).stream()
-                    .map(userId -> taskRequest(event, userId)
-                            .title(blocked ? "Task Blocked" : "Task Unblocked")
-                            .message(message)
-                            .type(NotificationType.TASK_UPDATED)
-                            .priority(blocked ? NotificationPriority.HIGH : NotificationPriority.NORMAL)
-                            .metadata(metadata)
-                            .build())
-                    .toList();
+    /** The assignee moved the task: only blocking and unblocking are worth telling the watchers. */
+    private List<NotificationRequest> blockingChanged(TaskEvent event, Map<String, Object> metadata) {
+        boolean blocked = TaskStatus.BLOCKED.name().equals(event.newStatus());
+        boolean unblocked = TaskStatus.BLOCKED.name().equals(event.oldStatus()) && !blocked;
+        if (!blocked && !unblocked) {
+            return List.of();
         }
+        String reason = event.commentContent();
+        String message = blocked
+                ? "🚫 " + event.actorName() + " blocked \"" + event.taskTitle() + "\""
+                        + (reason != null ? ": " + preview(reason) : "")
+                : "✅ " + event.actorName() + " unblocked \"" + event.taskTitle() + "\" and is working on it again";
+        return watchersOf(event).stream()
+                .map(userId -> taskRequest(event, userId)
+                        .title(blocked ? "Task Blocked" : "Task Unblocked")
+                        .message(message)
+                        .type(NotificationType.TASK_UPDATED)
+                        .priority(blocked ? NotificationPriority.HIGH : NotificationPriority.NORMAL)
+                        .metadata(metadata)
+                        .build())
+                .toList();
+    }
 
-        boolean reopened = TaskStatus.TODO.name().equals(event.newStatus())
-                && (TaskStatus.DONE.name().equals(event.oldStatus())
-                        || TaskStatus.CANCELLED.name().equals(event.oldStatus()));
-        String title;
-        String message;
-        if (TaskStatus.CANCELLED.name().equals(event.newStatus())) {
-            title = "Task Cancelled";
-            message = event.actorName() + " cancelled \"" + event.taskTitle() + "\"";
-        } else if (reopened) {
-            title = "Task Reopened";
-            message = event.actorName() + " reopened \"" + event.taskTitle() + "\"";
-        } else if (TaskStatus.DONE.name().equals(event.newStatus())) {
-            title = "Task Closed";
-            message = event.actorName() + " closed \"" + event.taskTitle() + "\"";
-        } else {
-            title = "Task Status Updated";
-            message = event.actorName() + " moved \"" + event.taskTitle() + "\" from "
-                    + statusLabel(event.oldStatus()) + " to " + statusLabel(event.newStatus());
-        }
-        String fullMessage = reason != null ? message + ": " + preview(reason) : message;
+    /** Someone else moved the task: everyone on it is told, in words, with the reason if one was given. */
+    private List<NotificationRequest> statusChangedByOther(TaskEvent event, Map<String, Object> metadata) {
+        StatusWording wording = statusWording(event);
+        String reason = event.commentContent();
+        String message = reason != null ? wording.message() + ": " + preview(reason) : wording.message();
         return peopleOnTask(event).stream()
                 .map(userId -> taskRequest(event, userId)
-                        .title(title)
-                        .message(fullMessage)
+                        .title(wording.title())
+                        .message(message)
                         .type(NotificationType.TASK_UPDATED)
                         .priority(NotificationPriority.NORMAL)
                         .metadata(metadata)
                         .build())
                 .toList();
+    }
+
+    private record StatusWording(String title, String message) {
+    }
+
+    /** "Sok cancelled …", "… reopened …", "… closed …", or "moved … from X to Y". */
+    private static StatusWording statusWording(TaskEvent event) {
+        String task = "\"" + event.taskTitle() + "\"";
+        String newStatus = event.newStatus();
+        boolean reopened = TaskStatus.TODO.name().equals(newStatus)
+                && (TaskStatus.DONE.name().equals(event.oldStatus())
+                        || TaskStatus.CANCELLED.name().equals(event.oldStatus()));
+        if (TaskStatus.CANCELLED.name().equals(newStatus)) {
+            return new StatusWording("Task Cancelled", event.actorName() + " cancelled " + task);
+        }
+        if (reopened) {
+            return new StatusWording("Task Reopened", event.actorName() + " reopened " + task);
+        }
+        if (TaskStatus.DONE.name().equals(newStatus)) {
+            return new StatusWording("Task Closed", event.actorName() + " closed " + task);
+        }
+        return new StatusWording("Task Status Updated", event.actorName() + " moved " + task + " from "
+                + statusLabel(event.oldStatus()) + " to " + statusLabel(newStatus));
     }
 
     /** The title, priority, due date or description changed: everyone working on the task is told how. */
