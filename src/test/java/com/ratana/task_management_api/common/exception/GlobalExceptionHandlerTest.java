@@ -1,6 +1,11 @@
 package com.ratana.task_management_api.common.exception;
 
+import com.ratana.task_management_api.file.exception.AttachmentNotFoundException;
+import com.ratana.task_management_api.task.exception.TaskNotFoundException;
 import com.ratana.task_management_api.task.exception.TaskStateConflictException;
+import com.ratana.task_management_api.task.exception.UnauthorizedTaskAccessException;
+import com.ratana.task_management_api.task.exception.UnauthorizedTaskTransitionException;
+import com.ratana.task_management_api.user.exception.DuplicateEmailException;
 
 import com.ratana.task_management_api.common.response.ErrorResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -11,7 +16,11 @@ import org.springframework.http.HttpInputMessage;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 import java.util.UUID;
 
@@ -59,5 +68,32 @@ class GlobalExceptionHandlerTest {
                 TaskStateConflictException.USE_SUBMISSION_ENDPOINT, "use submissions"), request);
         assertThat(response.getStatusCode().value()).isEqualTo(409);
         assertThat(response.getBody().getErrorCode()).isEqualTo("USE_SUBMISSION_ENDPOINT");
+    }
+
+    /** Each exception family has one handler; subclasses reach it and keep the same status and errorCode. */
+    @Test
+    @DisplayName("exception subclasses resolve to their family's handler with unchanged status and code")
+    void subclasses_resolveToFamilyHandler() throws Exception {
+        assertResponse(new TaskNotFoundException(UUID.randomUUID()), 404, "RESOURCE_NOT_FOUND");
+        assertResponse(new AttachmentNotFoundException("gone"), 404, "RESOURCE_NOT_FOUND");
+        assertResponse(new DuplicateEmailException("taken"), 409, "DUPLICATE_RESOURCE");
+        assertResponse(new UnauthorizedTaskAccessException("no"), 403, "TASK_ACCESS_DENIED");
+        assertResponse(new UnauthorizedTaskTransitionException("no"), 403, "TASK_TRANSITION_FORBIDDEN");
+        assertResponse(new BadRequestException("bad"), 400, "BAD_REQUEST");
+        assertResponse(new IllegalArgumentException("bad"), 400, "INVALID_REQUEST");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertResponse(Exception ex, int status, String errorCode) throws Exception {
+        Method method = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class).resolveMethod(ex);
+        assertThat(method).as("handler for %s", ex.getClass().getSimpleName()).isNotNull();
+        ResponseEntity<ErrorResponse> response;
+        try {
+            response = (ResponseEntity<ErrorResponse>) method.invoke(handler, ex, request);
+        } catch (InvocationTargetException e) {
+            throw (Exception) e.getCause();
+        }
+        assertThat(response.getStatusCode().value()).as(ex.getClass().getSimpleName()).isEqualTo(status);
+        assertThat(response.getBody().getErrorCode()).as(ex.getClass().getSimpleName()).isEqualTo(errorCode);
     }
 }

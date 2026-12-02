@@ -22,7 +22,7 @@ import com.ratana.task_management_api.user.dto.response.UserResponse;
 import com.ratana.task_management_api.user.enums.UserStatus;
 import com.ratana.task_management_api.common.exception.DuplicateResourceException;
 import com.ratana.task_management_api.auth.exception.InvalidPasswordException;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
+import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
 import com.ratana.task_management_api.user.mapper.UserMapper;
 import com.ratana.task_management_api.organization.entity.Department;
@@ -84,7 +84,7 @@ public class UserServiceImpl implements UserService {
         log.debug("Creating user with email {}", request.getEmail());
         if (userRepository.existsByEmail(request.getEmail())) {
             log.warn("User creation rejected: email {} already exists", request.getEmail());
-            throw  new DuplicateResourceException("Email already exists {}"+request.getEmail());
+            throw new DuplicateResourceException("Email already exists {}"+request.getEmail());
         }
 
         User user = userMapper.toEntity(request);
@@ -137,7 +137,7 @@ public class UserServiceImpl implements UserService {
                 && userRepository.existsByEmail(newEmail)) {
 
             log.warn("User {} update rejected: email {} already exists", id, newEmail);
-            throw  new DuplicateResourceException("Email already exists: " + newEmail);
+            throw new DuplicateResourceException("Email already exists: " + newEmail);
         }
 
         userMapper.upateEntity(user,request);
@@ -156,7 +156,7 @@ public class UserServiceImpl implements UserService {
         if (!user.isAccountEnabled())
         {
             log.warn("Deactivate rejected: user {} is already inactive", id);
-            throw  new InvalidRequestException("User has been deactivated");
+            throw new BadRequestException("User has been deactivated");
         }
         // status is what login and the JWT filter check; keep is_active in step with it.
         user.setStatus(UserStatus.INACTIVE);
@@ -177,7 +177,7 @@ public class UserServiceImpl implements UserService {
         if (user.isAccountEnabled())
         {
             log.warn("Activate rejected: user {} is already active", id);
-            throw  new InvalidRequestException("User is already active");
+            throw new BadRequestException("User is already active");
         }
         user.setStatus(UserStatus.ACTIVE);
         user.setActive(true);
@@ -195,7 +195,7 @@ public class UserServiceImpl implements UserService {
         User user = getUserOrThrow(id);
 
         if (request.getRoleIds() == null || request.getRoleIds().isEmpty()) {
-            throw new InvalidRequestException(
+            throw new BadRequestException(
                     "At least one role ID is required"
             );
         }
@@ -206,13 +206,13 @@ public class UserServiceImpl implements UserService {
         );
         if (roles.size() != request.getRoleIds().size()) {
             log.warn("Role assignment for user {} rejected: unknown role id in {}", id, request.getRoleIds());
-            throw new InvalidRequestException("One or more role IDs do not exist");
+            throw new BadRequestException("One or more role IDs do not exist");
         }
         boolean hasInactiveRole = roles.stream().anyMatch(role -> !role.isActive());
         if (hasInactiveRole)
         {
             log.warn("Role assignment for user {} rejected: inactive role in {}", id, request.getRoleIds());
-            throw new  InvalidRequestException("Role has been inactive");
+            throw new BadRequestException("Role has been inactive");
         }
 
         user.setRoles(roles);
@@ -242,13 +242,13 @@ public class UserServiceImpl implements UserService {
         if (request.getManagerId().equals(id))
         {
             log.warn("Manager assignment rejected: user {} cannot manage themselves", id);
-            throw  new InvalidRequestException("A user cannot be their own manager");
+            throw new BadRequestException("A user cannot be their own manager");
         }
         User manager = getUserOrThrow(request.getManagerId());
         if (!manager.isActive())
         {
             log.warn("Manager assignment for user {} rejected: manager {} is inactive", id, manager.getId());
-            throw new InvalidRequestException("Manager is not active");
+            throw new BadRequestException("Manager is not active");
         }
         // Prevent circular hierarchy
         assertNoManagerCycle(user, manager);
@@ -275,7 +275,7 @@ public class UserServiceImpl implements UserService {
             if (!department.isActive())
             {
                 log.warn("Org assignment for user {} rejected: department {} is inactive", id, department.getId());
-                throw new InvalidRequestException("Department is not active");
+                throw new BadRequestException("Department is not active");
             }
         }
 
@@ -286,7 +286,7 @@ public class UserServiceImpl implements UserService {
             if (!position.isActive())
             {
                 log.warn("Org assignment for user {} rejected: position {} is inactive", id, position.getId());
-                throw new InvalidRequestException("Position is not active");
+                throw new BadRequestException("Position is not active");
             }
             Department positionDepartment = position.getDepartment();
             if (department == null)
@@ -298,7 +298,7 @@ public class UserServiceImpl implements UserService {
             {
                 log.warn("Org assignment for user {} rejected: position {} is not in department {}",
                         id, position.getId(), department.getId());
-                throw new InvalidRequestException("Position does not belong to the given department");
+                throw new BadRequestException("Position does not belong to the given department");
             }
         }
 
@@ -325,7 +325,7 @@ public class UserServiceImpl implements UserService {
         }
         if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
             log.warn("Password change rejected for user {}: new password equals the current one", id);
-            throw new InvalidRequestException("New password must be different from the current password");
+            throw new BadRequestException("New password must be different from the current password");
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
@@ -340,7 +340,7 @@ public class UserServiceImpl implements UserService {
         User user = getUserOrThrow(id);
         if (  file ==null ||file.isEmpty()) {
             log.warn("Avatar upload for user {} rejected: file is empty", id);
-            throw new InvalidRequestException("Avatar file is required");
+            throw new BadRequestException("Avatar file is required");
         }
         String contentType = file.getContentType();
         if (!AttachmentUploadPolicy.isImage(file)) {
@@ -577,7 +577,7 @@ public class UserServiceImpl implements UserService {
             {
                 log.warn("Manager assignment rejected: assigning {} to {} would create a cycle",
                         prospectiveManager.getId(), user.getId());
-                throw  new InvalidRequestException("This assignment would create a manager cycle");
+                throw new BadRequestException("This assignment would create a manager cycle");
             }
             current = current.getManager();
         }

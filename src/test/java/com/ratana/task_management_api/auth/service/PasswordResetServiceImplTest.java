@@ -2,7 +2,7 @@ package com.ratana.task_management_api.auth.service;
 
 import com.ratana.task_management_api.auth.dto.request.ForgotPasswordRequest;
 import com.ratana.task_management_api.auth.dto.request.ResetPasswordRequest;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
+import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.auth.entity.PasswordResetCode;
 import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.auth.repository.PasswordResetCodeRepository;
@@ -108,7 +108,7 @@ class PasswordResetServiceImplTest {
         String oldHash = user.getPasswordHash();
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(EMAIL, "000000", "NewPassword1")))
-                .isInstanceOf(InvalidRequestException.class)
+                .isInstanceOf(BadRequestException.class)
                 .hasMessage("Invalid or expired code");
 
         assertThat(code.getAttempts()).isEqualTo(1);
@@ -123,7 +123,7 @@ class PasswordResetServiceImplTest {
         code.setAttempts(4);
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(EMAIL, "000000", "NewPassword1")))
-                .isInstanceOf(InvalidRequestException.class);
+                .isInstanceOf(BadRequestException.class);
 
         assertThat(code.getAttempts()).isEqualTo(5);
         assertThat(code.getUsedAt()).isNotNull();
@@ -135,7 +135,7 @@ class PasswordResetServiceImplTest {
         when(codeRepository.findLatestUsable(any(), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(EMAIL, "123456", "NewPassword1")))
-                .isInstanceOf(InvalidRequestException.class);
+                .isInstanceOf(BadRequestException.class);
     }
 
 

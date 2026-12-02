@@ -17,7 +17,6 @@ import com.ratana.task_management_api.booking.enums.RoomStatus;
 import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.exception.DuplicateResourceException;
 import com.ratana.task_management_api.file.exception.FileSizeExceededException;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
 import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
 import com.ratana.task_management_api.file.exception.UnsupportedFileTypeException;
 import com.ratana.task_management_api.booking.mapper.RoomBookingMapper;
@@ -134,7 +133,7 @@ public class RoomServiceImpl implements RoomService {
         List<MultipartFile> uploads = files == null ? List.of()
                 : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
         if (uploads.isEmpty()) {
-            throw new InvalidRequestException("At least one image file is required");
+            throw new BadRequestException("At least one image file is required");
         }
         int max = properties.maxImagesPerRoom();
         if (room.getImages().size() + uploads.size() > max) {

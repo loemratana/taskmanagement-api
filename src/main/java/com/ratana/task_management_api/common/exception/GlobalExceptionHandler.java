@@ -7,7 +7,6 @@ import com.ratana.task_management_api.booking.exception.BookingConflictException
 import com.ratana.task_management_api.booking.exception.BookingScopeException;
 import com.ratana.task_management_api.booking.exception.BookingStateException;
 import com.ratana.task_management_api.booking.exception.RoomCapacityExceededException;
-import com.ratana.task_management_api.file.exception.AttachmentNotFoundException;
 import com.ratana.task_management_api.file.exception.FileSizeExceededException;
 import com.ratana.task_management_api.file.exception.UnsupportedFileTypeException;
 import com.ratana.task_management_api.infrastructure.messaging.TelegramApiException;
@@ -15,13 +14,9 @@ import com.ratana.task_management_api.infrastructure.storage.InvalidDirectoryExc
 import com.ratana.task_management_api.infrastructure.storage.StorageException;
 import com.ratana.task_management_api.task.exception.InvalidAssignmentException;
 import com.ratana.task_management_api.task.exception.InvalidTaskTransitionException;
-import com.ratana.task_management_api.task.exception.TaskNotFoundException;
-import com.ratana.task_management_api.task.exception.TaskPermissionException;
 import com.ratana.task_management_api.task.exception.TaskStateConflictException;
-import com.ratana.task_management_api.task.exception.TaskTransitionException;
 import com.ratana.task_management_api.task.exception.UnauthorizedTaskAccessException;
 import com.ratana.task_management_api.task.exception.UnauthorizedTaskTransitionException;
-import com.ratana.task_management_api.user.exception.DuplicateEmailException;
 
 import com.ratana.task_management_api.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -94,15 +89,10 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "MISSING_PARAMETER", ex.getMessage(), request);
     }
 
-    @ExceptionHandler({
-            InvalidTaskTransitionException.class,
-            TaskTransitionException.class,
-            IllegalArgumentException.class
-    })
-    public ResponseEntity<ErrorResponse> handleInvalidTransition(RuntimeException ex, HttpServletRequest request) {
-        log.warn("Invalid request: {}", ex.getMessage());
-        String code = ex instanceof IllegalArgumentException ? "INVALID_REQUEST" : "INVALID_STATUS_TRANSITION";
-        return build(HttpStatus.BAD_REQUEST, code, ex.getMessage(), request);
+    @ExceptionHandler(InvalidTaskTransitionException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidTransition(InvalidTaskTransitionException ex, HttpServletRequest request) {
+        log.warn("Invalid status transition: {}", ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, "INVALID_STATUS_TRANSITION", ex.getMessage(), request);
     }
 
     @ExceptionHandler(BadRequestException.class)
@@ -111,7 +101,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "BAD_REQUEST", ex.getMessage(), request);
     }
 
-    @ExceptionHandler({InvalidRequestException.class, MissingServletRequestPartException.class})
+    @ExceptionHandler({IllegalArgumentException.class, MissingServletRequestPartException.class})
     public ResponseEntity<ErrorResponse> handleInvalidRequest(Exception ex, HttpServletRequest request) {
         log.warn("Invalid request: {}", ex.getMessage());
         return build(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", ex.getMessage(), request);
@@ -166,12 +156,9 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "You do not have permission to perform this action", request);
     }
 
-    @ExceptionHandler({
-            UnauthorizedTaskAccessException.class,
-            UnauthorizedTaskTransitionException.class,
-            TaskPermissionException.class
-    })
-    public ResponseEntity<ErrorResponse> handleTaskUnauthorized(RuntimeException ex, HttpServletRequest request) {
+    /** Also covers its subclass UnauthorizedTaskTransitionException. */
+    @ExceptionHandler(UnauthorizedTaskAccessException.class)
+    public ResponseEntity<ErrorResponse> handleTaskUnauthorized(UnauthorizedTaskAccessException ex, HttpServletRequest request) {
         log.warn("Task authorization denied: {}", ex.getMessage());
         String code = ex instanceof UnauthorizedTaskTransitionException ? "TASK_TRANSITION_FORBIDDEN" : "TASK_ACCESS_DENIED";
         return build(HttpStatus.FORBIDDEN, code, ex.getMessage(), request);
@@ -185,8 +172,9 @@ public class GlobalExceptionHandler {
 
     // ---------------------------------------------------------------- 404 / 405
 
-    @ExceptionHandler({ResourceNotFoundException.class, TaskNotFoundException.class, AttachmentNotFoundException.class})
-    public ResponseEntity<ErrorResponse> handleNotFound(RuntimeException ex, HttpServletRequest request) {
+    /** Also covers its subclasses (TaskNotFoundException, AttachmentNotFoundException). */
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
         log.warn("Resource not found: {}", ex.getMessage());
         return build(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", ex.getMessage(), request);
     }
@@ -242,8 +230,9 @@ public class GlobalExceptionHandler {
                 "The request conflicts with existing data (for example a duplicate). Please reload and try again.", request);
     }
 
-    @ExceptionHandler({DuplicateResourceException.class, DuplicateEmailException.class})
-    public ResponseEntity<ErrorResponse> handleDuplicate(RuntimeException ex, HttpServletRequest request) {
+    /** Also covers its subclass DuplicateEmailException. */
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicate(DuplicateResourceException ex, HttpServletRequest request) {
         log.warn("Duplicate resource: {}", ex.getMessage());
         return build(HttpStatus.CONFLICT, "DUPLICATE_RESOURCE", ex.getMessage(), request);
     }

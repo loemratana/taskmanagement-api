@@ -2,7 +2,7 @@ package com.ratana.task_management_api.auth.service;
 
 import com.ratana.task_management_api.auth.dto.request.ForgotPasswordRequest;
 import com.ratana.task_management_api.auth.dto.request.ResetPasswordRequest;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
+import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.auth.entity.PasswordResetCode;
 import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.auth.repository.PasswordResetCodeRepository;
@@ -99,14 +99,14 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     }
 
     @Override
-    @Transactional(noRollbackFor = InvalidRequestException.class) // keep the attempt counter on a wrong code
+    @Transactional(noRollbackFor = BadRequestException.class) // keep the attempt counter on a wrong code
     public void resetPassword(ResetPasswordRequest request) {
         User user = userRepository.findByEmail(request.email().trim())
                 .filter(User::isAccountEnabled)
-                .orElseThrow(() -> new InvalidRequestException(INVALID_CODE));
+                .orElseThrow(() -> new BadRequestException(INVALID_CODE));
 
         PasswordResetCode resetCode = codeRepository.findLatestUsable(user.getId(), Instant.now())
-                .orElseThrow(() -> new InvalidRequestException(INVALID_CODE));
+                .orElseThrow(() -> new BadRequestException(INVALID_CODE));
 
         if (!passwordEncoder.matches(request.code(), resetCode.getCodeHash())) {
             resetCode.setAttempts(resetCode.getAttempts() + 1);
@@ -116,7 +116,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             codeRepository.save(resetCode);
             log.warn("Wrong password reset code for user {} (attempt {}/{})",
                     user.getId(), resetCode.getAttempts(), maxAttempts);
-            throw new InvalidRequestException(INVALID_CODE);
+            throw new BadRequestException(INVALID_CODE);
         }
 
         resetCode.setUsedAt(Instant.now());

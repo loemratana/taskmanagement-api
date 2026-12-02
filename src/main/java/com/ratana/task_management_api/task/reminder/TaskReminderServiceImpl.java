@@ -299,7 +299,7 @@ public class TaskReminderServiceImpl implements TaskReminderService {
         return taskRepository.findById(id)
                 .orElseThrow(() -> {
                     log.warn("Task not found: {}", id);
-                    return new TaskNotFoundException("Task not found: " + id);
+                    return new TaskNotFoundException(id);
                 });
     }
 }

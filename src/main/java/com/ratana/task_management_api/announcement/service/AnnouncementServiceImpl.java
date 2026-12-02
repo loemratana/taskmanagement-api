@@ -16,7 +16,7 @@ import com.ratana.task_management_api.common.pagination.PageResponse;
 import com.ratana.task_management_api.announcement.enums.AnnouncementStatus;
 import com.ratana.task_management_api.announcement.enums.PublishMode;
 import com.ratana.task_management_api.announcement.event.AnnouncementPublishedEvent;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
+import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
 import com.ratana.task_management_api.announcement.mapper.AnnouncementMapper;
 import com.ratana.task_management_api.announcement.entity.Announcement;
@@ -107,7 +107,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
         Announcement announcement = getWithDetailsOrThrow(id);
         if (announcement.getStatus() == AnnouncementStatus.ARCHIVED) {
             log.warn("Update rejected: announcement {} is archived", id);
-            throw new InvalidRequestException("Archived announcements cannot be edited");
+            throw new BadRequestException("Archived announcements cannot be edited");
         }
         Instant now = clock.instant();
 
@@ -165,7 +165,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
         Announcement announcement = getWithDetailsOrThrow(id);
         if (!announcement.isUnpublished()) {
             log.warn("Publish rejected: announcement {} is {}", id, announcement.getStatus());
-            throw new InvalidRequestException("Only draft or scheduled announcements can be published");
+            throw new BadRequestException("Only draft or scheduled announcements can be published");
         }
         Instant now = clock.instant();
         announcement.setPublishMode(PublishMode.NOW);
@@ -380,7 +380,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
             announcement.setPublishAt(now);
         }
         if (isEnded(announcement, now)) {
-            throw new InvalidRequestException("End date is already in the past");
+            throw new BadRequestException("End date is already in the past");
         }
         return true;
     }

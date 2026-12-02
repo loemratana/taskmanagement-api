@@ -86,7 +86,7 @@ public class TaskCommentServiceImpl implements TaskCommentService {
                 .filter(Task::isActive)
                 .orElseThrow(() -> {
                     log.warn("Task not found: {}", id);
-                    return new TaskNotFoundException("Task not found: " + id);
+                    return new TaskNotFoundException(id);
                 });
     }
 }

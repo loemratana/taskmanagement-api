@@ -322,7 +322,7 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
                 .filter(Task::isActive)
                 .orElseThrow(() -> {
                     log.warn("Task not found: {}", taskId);
-                    return new TaskNotFoundException("Task not found: " + taskId);
+                    return new TaskNotFoundException(taskId);
                 });
     }
 

@@ -61,7 +61,7 @@ public class TaskAuditService {
     @Transactional(readOnly = true)
     public List<TaskLogResponse> history(UUID taskId, UserPrincipal actor) {
         Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new TaskNotFoundException("Task not found: " + taskId));
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
         taskAuthorizationService.assertCanView(actor, task);
         return taskLogRepository.findByTaskIdOrderByCreatedAtAsc(taskId).stream()
                 .map(entry -> TaskLogResponse.builder()

@@ -189,7 +189,7 @@ public class AttachmentServiceImpl implements AttachmentService {
         return taskRepository.findById(taskId)
                 .orElseThrow(() -> {
                     log.warn("Task not found: {}", taskId);
-                    return new TaskNotFoundException("Task not found: " + taskId);
+                    return new TaskNotFoundException(taskId);
                 });
     }
 
