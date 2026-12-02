@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -421,7 +422,7 @@ public class NotificationService {
         if (status == null || status.isEmpty()) {
             return "none";
         }
-        String spaced = status.replace('_', ' ').toLowerCase(java.util.Locale.ENGLISH);
+        String spaced = status.replace('_', ' ').toLowerCase(Locale.ENGLISH);
         return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
     }
 

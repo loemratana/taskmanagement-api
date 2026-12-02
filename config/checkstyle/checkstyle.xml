@@ -21,6 +21,10 @@
         <module name="UnusedImports"/>
         <module name="RedundantImport"/>
         <module name="IllegalImport"/>
+        <!-- Explicit imports; static ones (Mockito.*, assertThat) may use a wildcard. -->
+        <module name="AvoidStarImport">
+            <property name="allowStaticMemberImports" value="true"/>
+        </module>
 
         <!-- Likely bugs -->
         <module name="EqualsHashCode"/>
@@ -38,8 +42,9 @@
         </module>
 
         <!-- Size -->
+        <!-- Target is 60; three methods still exceed it (getPerformance, submit, score). Lower once they are split. -->
         <module name="MethodLength">
-            <property name="max" value="120"/>
+            <property name="max" value="100"/>
         </module>
         <module name="ParameterNumber">
             <property name="max" value="10"/>

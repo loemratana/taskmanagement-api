@@ -68,7 +68,7 @@ class TaskServicePhase1RulesTest {
         actor = mock(UserPrincipal.class);
         actorId = UUID.randomUUID();
         lenient().when(actor.getId()).thenReturn(actorId);
-        securityUtils = mockStatic(SecurityUtils.class);
+        securityUtils = mockStatic(SecurityUtils.class, CALLS_REAL_METHODS);
         securityUtils.when(SecurityUtils::getCurrentUser).thenReturn(actor);
 
         taskId = UUID.randomUUID();

@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.PageRequest;
 
 @Slf4j
 @Service
@@ -101,7 +102,7 @@ public class RoomService {
     @Transactional(readOnly = true)
     public PageResponse<RoomResponse> search(RoomFilterRequest filter, Pageable pageable) {
         Pageable page = pageable.getSort().isSorted() ? pageable
-                : org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by("name"));
         Page<Room> rooms = roomRepository.findAll(toSpecification(filter), page);
         return PageResponse.from(rooms.map(mapper::toRoomResponse));

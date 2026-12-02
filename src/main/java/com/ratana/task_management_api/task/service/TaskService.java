@@ -84,7 +84,7 @@ public class TaskService {
 
     @Transactional
     public TaskResponse createTask(CreateTaskRequest request, UserPrincipal userPrincipal) {
-        UserPrincipal actor = resolveActor(userPrincipal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(userPrincipal);
         taskAuthorizationService.assertCanCreate(actor);
         log.debug("User {} creating task \"{}\"", actor.getId(), request.getTitle());
 
@@ -523,7 +523,7 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public TaskResponse getTask(UUID taskId, UserPrincipal userPrincipal) {
-        UserPrincipal actor = resolveActor(userPrincipal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(userPrincipal);
         Task task = loadTask(taskId);
         taskAuthorizationService.assertCanView(actor, task);
         log.debug("Task {} fetched by {}", taskId, actor.getId());
@@ -533,7 +533,7 @@ public class TaskService {
     /** Soft-deletes the task and its subtasks (is_active = false). Archived tasks behave as not found. */
     @Transactional
     public void archiveTask(UUID taskId, UserPrincipal userPrincipal) {
-        UserPrincipal actor = resolveActor(userPrincipal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(userPrincipal);
         Task task = loadTask(taskId);
         taskAuthorizationService.assertCanArchive(actor, task);
 
@@ -554,7 +554,7 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public PageResponse<TaskResponse> searchTasks(TaskFilterRequest filter, Pageable pageable, UserPrincipal userPrincipal) {
-        UserPrincipal actor = resolveActor(userPrincipal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(userPrincipal);
         ViewScope scope = taskAuthorizationService.resolveViewScope(actor);
 
         Specification<Task> spec = visibleActiveSpec(actor, scope)
@@ -574,7 +574,7 @@ public class TaskService {
     /** Exact counts per status (plus total and overdue) for the same tasks searchTasks would return. */
     @Transactional(readOnly = true)
     public TaskCountsResponse countTasks(TaskFilterRequest filter, UserPrincipal userPrincipal) {
-        UserPrincipal actor = resolveActor(userPrincipal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(userPrincipal);
         ViewScope scope = taskAuthorizationService.resolveViewScope(actor);
 
         // Status and overdue are what we break down by, so they're ignored as filters here.
@@ -644,7 +644,7 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal) {
-        return taskKpiService.assignedKpi(resolveActor(userPrincipal));
+        return taskKpiService.assignedKpi(SecurityUtils.orCurrentUser(userPrincipal));
     }
 
     private TaskAssignmentResponse toAssignmentResponse(TaskAssignment assignment) {
@@ -726,10 +726,6 @@ public class TaskService {
 
     private static String trimToNull(String text) {
         return text == null || text.isBlank() ? null : text.trim();
-    }
-
-    private UserPrincipal resolveActor(UserPrincipal provided) {
-        return provided != null ? provided : SecurityUtils.getCurrentUser();
     }
 
     private TaskStatus parseStatus(String status) {

@@ -8,6 +8,7 @@ import lombok.Builder;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
 
 /**
  * Something that happened to a task, published after the business operation succeeds.
@@ -15,7 +16,7 @@ import java.util.UUID;
  * NotificationService. Type-specific fields are null for other types; build events
  * through the static factories so each type always has what it needs.
  */
-@Builder(access = lombok.AccessLevel.PRIVATE)
+@Builder(access = AccessLevel.PRIVATE)
 public record TaskEvent(
         TaskEventType type,
         UUID taskId,

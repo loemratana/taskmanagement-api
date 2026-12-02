@@ -5,7 +5,11 @@ import com.ratana.task_management_api.user.entity.User;
 
 
 import com.ratana.task_management_api.kpi.enums.ReviewStatus;
-import jakarta.persistence.*;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 
 //@Entity
 //@Table(name = "kpi_templates")

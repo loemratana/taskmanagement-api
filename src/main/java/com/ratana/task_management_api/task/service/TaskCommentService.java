@@ -39,7 +39,7 @@ public class TaskCommentService {
 
     @Transactional
     public TaskCommentResponse addComment(UUID taskId, TaskCommentRequest request, UserPrincipal principal) {
-        UserPrincipal actor = resolveActor(principal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(principal);
         Task task = loadTask(taskId);
         taskAuthorizationService.assertCanView(actor, task);
 
@@ -65,17 +65,13 @@ public class TaskCommentService {
 
     @Transactional(readOnly = true)
     public List<TaskCommentResponse> listComments(UUID taskId, UserPrincipal principal) {
-        UserPrincipal actor = resolveActor(principal);
+        UserPrincipal actor = SecurityUtils.orCurrentUser(principal);
         Task task = loadTask(taskId);
         taskAuthorizationService.assertCanView(actor, task);
 
         log.debug("Listing comments of task {} for user {}", taskId, actor.getId());
         return taskCommentMapper.toResponseList(
                 taskCommentRepository.findByTaskIdOrderByCreatedAtAsc(taskId));
-    }
-
-    private UserPrincipal resolveActor(UserPrincipal provided) {
-        return provided != null ? provided : SecurityUtils.getCurrentUser();
     }
 
     /** Archived (is_active = false) tasks are treated as not found, as in TaskService. */

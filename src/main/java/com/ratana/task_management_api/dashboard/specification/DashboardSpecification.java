@@ -8,6 +8,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -54,19 +55,19 @@ public final  class DashboardSpecification {
                 }
                 return cb.between(
                         createdAt,
-                        startDate.atStartOfDay().toInstant(java.time.ZoneOffset.UTC),
+                        startDate.atStartOfDay().toInstant(ZoneOffset.UTC),
                         endDate.plusDays(1).atStartOfDay().minusNanos(1)
-                                .toInstant(java.time.ZoneOffset.UTC)
+                                .toInstant(ZoneOffset.UTC)
                 );
             }
             if (startDate != null) {
                 return cb.greaterThanOrEqualTo(
                         createdAt,
-                        startDate.atStartOfDay().toInstant(java.time.ZoneOffset.UTC));
+                        startDate.atStartOfDay().toInstant(ZoneOffset.UTC));
             }
             return cb.lessThan(
                     createdAt,
-                    endDate.plusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.UTC));
+                    endDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC));
         };
     }
 

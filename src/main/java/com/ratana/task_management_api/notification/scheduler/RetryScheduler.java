@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Makes notification delivery durable. The notification_deliveries table is the queue: every
@@ -78,6 +79,6 @@ public class RetryScheduler {
     }
 
     private static List<UUID> concat(List<UUID> first, List<UUID> second) {
-        return java.util.stream.Stream.concat(first.stream(), second.stream()).toList();
+        return Stream.concat(first.stream(), second.stream()).toList();
     }
 }

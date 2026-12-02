@@ -82,7 +82,7 @@ public class TelegramMessageFormatter {
                             ? "🖼️ " + name
                             : "📎 " + name;
                 })
-                .collect(java.util.stream.Collectors.joining("\n"));
+                .collect(Collectors.joining("\n"));
 
         if (attachments.isBlank()) {
             attachments = "No attachments.";

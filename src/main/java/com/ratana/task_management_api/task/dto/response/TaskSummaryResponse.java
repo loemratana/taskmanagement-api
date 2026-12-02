@@ -3,7 +3,11 @@ package com.ratana.task_management_api.task.dto.response;
 
 import com.ratana.task_management_api.task.enums.Priority;
 import com.ratana.task_management_api.task.enums.TaskStatus;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.time.LocalDateTime;
 import java.util.UUID;

@@ -2,11 +2,16 @@ package com.ratana.task_management_api.task.dto.response;
 
 import com.ratana.task_management_api.task.enums.Priority;
 import com.ratana.task_management_api.task.enums.TaskStatus;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -39,7 +44,7 @@ public class TaskResponse {
     private UserRef assignee;
 
     /** Everyone on the task: the primary assignee plus collaborators from task_assignments, deduplicated. */
-    private java.util.List<UserRef> assignees;
+    private List<UserRef> assignees;
 
 
     // Organization

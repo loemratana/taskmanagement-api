@@ -83,7 +83,7 @@ public class TaskServiceTest {
         lenient().when(actor.getId()).thenReturn(actorId);
         lenient().when(actor.getUsername()).thenReturn("john.doe");
 
-        securityUtilsMock = mockStatic(SecurityUtils.class);
+        securityUtilsMock = mockStatic(SecurityUtils.class, CALLS_REAL_METHODS);
         securityUtilsMock.when(SecurityUtils::getCurrentUser).thenReturn(actor);
     }
 
