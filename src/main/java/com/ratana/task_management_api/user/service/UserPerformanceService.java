@@ -58,62 +58,20 @@ public class UserPerformanceService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
         LocalDate today = businessClock.today();
 
-        List<Task> tasks = taskRepository.findActiveByParticipant(userId).stream()
-                .filter(task -> inRange(createdDate(task), from, to))
-                .toList();
-        Set<UUID> taskIds = tasks.stream().map(Task::getId).collect(Collectors.toSet());
-        List<TaskSubmission> submissions = taskSubmissionRepository.findAllBySubmittedById(userId).stream()
-                .filter(submission -> taskIds.contains(submission.getTask().getId()))
-                .toList();
-
-        // Task has no completedAt: prefer the review time of the user's approved submission, else the task's last update.
-        Map<UUID, Instant> approvedAt = submissions.stream()
-                .filter(submission -> submission.getStatus() == SubmissionStatus.APPROVED && submission.getReviewedAt() != null)
-                .collect(Collectors.toMap(submission -> submission.getTask().getId(), TaskSubmission::getReviewedAt,
-                        (a, b) -> a.isAfter(b) ? a : b));
-
+        List<Task> tasks = tasksCreatedIn(userId, from, to);
+        List<TaskSubmission> submissions = submissionsOn(userId, tasks);
+        Map<UUID, Instant> approvedAt = latestApprovalByTask(submissions);
         List<Task> completed = tasks.stream().filter(task -> task.getStatus().isCompleted()).toList();
-        long completedOnTime = completed.stream().filter(task -> isOnTime(task, approvedAt)).count();
         List<Task> overdue = tasks.stream().filter(task -> task.isOverdueOn(today)).toList();
-        long cancelled = countStatus(tasks, TaskStatus.CANCELLED);
-        long active = tasks.stream().filter(task -> !task.getStatus().isFinished()).count();
 
-        UserPerformanceResponse.TaskSummary summary = UserPerformanceResponse.TaskSummary.builder()
-                .total(tasks.size())
-                .active(active)
-                .completed(completed.size())
-                .todo(countStatus(tasks, TaskStatus.TODO))
-                .inProgress(countStatus(tasks, TaskStatus.IN_PROGRESS))
-                .inReview(countStatus(tasks, TaskStatus.IN_REVIEW))
-                .rejected(countStatus(tasks, TaskStatus.REJECTED))
-                .blocked(countStatus(tasks, TaskStatus.BLOCKED))
-                .cancelled(cancelled)
-                .overdue(overdue.size())
-                .completedOnTime(completedOnTime)
-                .completedLate(completed.size() - completedOnTime)
-                .build();
-
-        UserPerformanceResponse.Rates rates = UserPerformanceResponse.Rates.builder()
-                .completionRate(percent(completed.size(), tasks.size() - cancelled))
-                .onTimeRate(percent(completedOnTime, completed.size()))
-                .overdueRate(percent(overdue.size(), active))
-                .build();
-
+        UserPerformanceResponse.TaskSummary summary = taskSummary(tasks, completed, overdue.size(), approvedAt);
+        UserPerformanceResponse.Rates rates = rates(summary);
         UserPerformanceResponse.SubmissionStats submissionStats = buildSubmissionStats(submissions);
-        double score = tasks.isEmpty() ? 0 : Math.round((rates.completionRate() * 0.4
-                + rates.onTimeRate() * 0.3
-                + (submissions.isEmpty() ? rates.onTimeRate() : submissionStats.firstPassApprovalRate()) * 0.3) * 10) / 10.0;
+        double score = performanceScore(tasks.isEmpty(), rates, submissions.isEmpty(), submissionStats);
 
         log.debug("Performance for user {}: {} task(s), {} submission(s), score {}", userId, tasks.size(), submissions.size(), score);
         return UserPerformanceResponse.builder()
-                .user(UserPerformanceResponse.UserInfo.builder()
-                        .id(user.getId())
-                        .fullName(user.getFullName())
-                        .email(user.getEmail())
-                        .avatarUrl(user.getAvatarUrl())
-                        .positionName(user.getPosition() != null ? user.getPosition().getName() : null)
-                        .departmentName(user.getDepartment() != null ? user.getDepartment().getName() : null)
-                        .build())
+                .user(userInfo(user))
                 .from(from)
                 .to(to)
                 .tasks(summary)
@@ -127,20 +85,106 @@ public class UserPerformanceService {
                         .toList())
                 .priorityBreakdown(buildPriorityBreakdown(tasks, today))
                 .monthlyTrend(buildMonthlyTrend(tasks, approvedAt, today))
-                .upcomingDeadlines(tasks.stream()
-                        .filter(task -> !task.getStatus().isFinished() && task.getDueDate() != null
-                                && !task.getDueDate().isBefore(today) && !task.getDueDate().isAfter(today.plusDays(UPCOMING_DAYS)))
-                        .sorted(Comparator.comparing(Task::getDueDate))
-                        .limit(TASK_LIST_LIMIT)
-                        .map(task -> toBrief(task, today))
-                        .toList())
-                .overdueTasks(overdue.stream()
-                        .sorted(Comparator.comparing(Task::getDueDate))
-                        .limit(TASK_LIST_LIMIT)
-                        .map(task -> toBrief(task, today))
-                        .toList())
+                .upcomingDeadlines(briefs(upcomingDeadlines(tasks, today), today))
+                .overdueTasks(briefs(overdue, today))
                 .insights(buildInsights(summary, rates, submissionStats))
                 .build();
+    }
+
+    /** The user's active tasks (assignee or collaborator) created within [from, to]; open bounds are unbounded. */
+    private List<Task> tasksCreatedIn(UUID userId, LocalDate from, LocalDate to) {
+        return taskRepository.findActiveByParticipant(userId).stream()
+                .filter(task -> inRange(createdDate(task), from, to))
+                .toList();
+    }
+
+    /** The user's own submissions on those tasks. */
+    private List<TaskSubmission> submissionsOn(UUID userId, List<Task> tasks) {
+        Set<UUID> taskIds = tasks.stream().map(Task::getId).collect(Collectors.toSet());
+        return taskSubmissionRepository.findAllBySubmittedById(userId).stream()
+                .filter(submission -> taskIds.contains(submission.getTask().getId()))
+                .toList();
+    }
+
+    /**
+     * Review time of the user's latest approved submission per task. Used as the completion time of
+     * older tasks that have no completedAt, before falling back to the task's last update.
+     */
+    private static Map<UUID, Instant> latestApprovalByTask(List<TaskSubmission> submissions) {
+        return submissions.stream()
+                .filter(submission -> submission.getStatus() == SubmissionStatus.APPROVED && submission.getReviewedAt() != null)
+                .collect(Collectors.toMap(submission -> submission.getTask().getId(), TaskSubmission::getReviewedAt,
+                        (a, b) -> a.isAfter(b) ? a : b));
+    }
+
+    private UserPerformanceResponse.TaskSummary taskSummary(List<Task> tasks, List<Task> completed, long overdue,
+                                                            Map<UUID, Instant> approvedAt) {
+        long completedOnTime = completed.stream().filter(task -> isOnTime(task, approvedAt)).count();
+        return UserPerformanceResponse.TaskSummary.builder()
+                .total(tasks.size())
+                .active(tasks.stream().filter(task -> !task.getStatus().isFinished()).count())
+                .completed(completed.size())
+                .todo(countStatus(tasks, TaskStatus.TODO))
+                .inProgress(countStatus(tasks, TaskStatus.IN_PROGRESS))
+                .inReview(countStatus(tasks, TaskStatus.IN_REVIEW))
+                .rejected(countStatus(tasks, TaskStatus.REJECTED))
+                .blocked(countStatus(tasks, TaskStatus.BLOCKED))
+                .cancelled(countStatus(tasks, TaskStatus.CANCELLED))
+                .overdue(overdue)
+                .completedOnTime(completedOnTime)
+                .completedLate(completed.size() - completedOnTime)
+                .build();
+    }
+
+    /** Completion ignores cancelled tasks; overdue is a share of the still-active ones. */
+    private static UserPerformanceResponse.Rates rates(UserPerformanceResponse.TaskSummary summary) {
+        return UserPerformanceResponse.Rates.builder()
+                .completionRate(percent(summary.completed(), summary.total() - summary.cancelled()))
+                .onTimeRate(percent(summary.completedOnTime(), summary.completed()))
+                .overdueRate(percent(summary.overdue(), summary.active()))
+                .build();
+    }
+
+    /**
+     * 40% completion, 30% on time, 30% first-pass approval (on-time rate stands in when there are no
+     * submissions). One decimal; 0 with no tasks.
+     */
+    private static double performanceScore(boolean noTasks, UserPerformanceResponse.Rates rates,
+                                           boolean noSubmissions, UserPerformanceResponse.SubmissionStats submissions) {
+        if (noTasks) {
+            return 0;
+        }
+        double quality = noSubmissions ? rates.onTimeRate() : submissions.firstPassApprovalRate();
+        return Math.round((rates.completionRate() * 0.4 + rates.onTimeRate() * 0.3 + quality * 0.3) * 10) / 10.0;
+    }
+
+    private static UserPerformanceResponse.UserInfo userInfo(User user) {
+        return UserPerformanceResponse.UserInfo.builder()
+                .id(user.getId())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .avatarUrl(user.getAvatarUrl())
+                .positionName(user.getPosition() != null ? user.getPosition().getName() : null)
+                .departmentName(user.getDepartment() != null ? user.getDepartment().getName() : null)
+                .build();
+    }
+
+    /** Unfinished tasks due between today and UPCOMING_DAYS from now. */
+    private static List<Task> upcomingDeadlines(List<Task> tasks, LocalDate today) {
+        LocalDate horizon = today.plusDays(UPCOMING_DAYS);
+        return tasks.stream()
+                .filter(task -> !task.getStatus().isFinished() && task.getDueDate() != null
+                        && !task.getDueDate().isBefore(today) && !task.getDueDate().isAfter(horizon))
+                .toList();
+    }
+
+    /** The first TASK_LIST_LIMIT tasks by due date, as list rows. */
+    private List<UserPerformanceResponse.TaskBrief> briefs(List<Task> tasks, LocalDate today) {
+        return tasks.stream()
+                .sorted(Comparator.comparing(Task::getDueDate))
+                .limit(TASK_LIST_LIMIT)
+                .map(task -> toBrief(task, today))
+                .toList();
     }
 
     private UserPerformanceResponse.SubmissionStats buildSubmissionStats(List<TaskSubmission> submissions) {
