@@ -43,7 +43,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -71,7 +70,6 @@ public class TaskSubmissionService {
     public TaskSubmissionResponse submit(UUID taskId, SubmitWorkRequest request, UserPrincipal actor) {
         List<MultipartFile> imageList = request.imageList();
         List<MultipartFile> fileList = request.fileList();
-
         log.debug("User {} submitting work for task {}: {} images, {} files",
                 actor.getId(), taskId, imageList.size(), fileList.size());
         // Count + "not empty" are checked by @Valid on the DTO; content types are checked here.
@@ -80,48 +78,81 @@ public class TaskSubmissionService {
 
         Task task = loadTask(taskId);
         String oldStatus = task.getStatus().name();
+        prepareForReview(task, actor);
+        Lateness lateness = lateness(task, request);   // before any upload: a refusal leaves nothing in storage
 
-        // Auto-start: a TODO task (or a REJECTED one being reworked) moves to IN_PROGRESS first,
-        // through the normal workflow checks, so one submit call takes it straight to review.
-        if (task.getStatus() == TaskStatus.TODO || task.getStatus() == TaskStatus.REJECTED
-                || task.getStatus() == TaskStatus.BLOCKED) {
+        TaskSubmission submission = saveSubmission(task, request, actor, lateness);
+        storeAttachments(submission, imageList, fileList);
+        markInReview(task, actor, oldStatus, submission, request, lateness);
+
+        log.info("Task {} submitted (round {}) by {} with {} images, {} files{}",
+                taskId, submission.getRound(), actor.getId(), imageList.size(), fileList.size(),
+                lateness.late() ? " (late, due " + task.getDueDate() + ")" : "");
+        eventPublisher.publishEvent(TaskEvent.submitted(
+                task, actor.getId(), nameOf(actor), oldStatus, submission.getId(), lateness.reason()));
+        return toResponse(submission);
+    }
+
+    /**
+     * Auto-start: a TODO, REJECTED (rework) or BLOCKED task moves to IN_PROGRESS first, through the normal
+     * workflow checks, so one submit call takes it straight to review. Then the IN_PROGRESS -> IN_REVIEW
+     * check, which also blocks a second pending submission.
+     */
+    private void prepareForReview(Task task, UserPrincipal actor) {
+        TaskStatus status = task.getStatus();
+        if (status == TaskStatus.TODO || status == TaskStatus.REJECTED || status == TaskStatus.BLOCKED) {
             taskWorkflowService.assertCanChangeStatus(task, TaskStatus.IN_PROGRESS, actor);
             task.setStatus(TaskStatus.IN_PROGRESS);
-            log.debug("Task {} auto-started ({} -> IN_PROGRESS) before submission", taskId, oldStatus);
+            log.debug("Task {} auto-started ({} -> IN_PROGRESS) before submission", task.getId(), status);
         }
-        // Assignee + IN_PROGRESS -> IN_REVIEW check (also blocks a second pending submission).
         taskWorkflowService.assertCanChangeStatus(task, TaskStatus.IN_REVIEW, actor);
+    }
 
-        // Late = submitted after the due date (the due date itself is still on time). Checked before
-        // any upload so a missing reason never leaves objects in storage.
-        LocalDate today = businessClock.today();
-        boolean late = task.getDueDate() != null && today.isAfter(task.getDueDate());
-        String lateReason = late ? request.trimmedLateReason() : null;
-        if (late && lateReason == null) {
+    /** Whether the submission is late, and the reason the submitter gave (null when on time). */
+    private record Lateness(boolean late, String reason) {
+    }
+
+    /** Late = submitted after the due date (the due date itself is still on time); a late one needs a reason. */
+    private Lateness lateness(Task task, SubmitWorkRequest request) {
+        boolean late = task.getDueDate() != null && businessClock.today().isAfter(task.getDueDate());
+        if (!late) {
+            return new Lateness(false, null);
+        }
+        String reason = request.trimmedLateReason();
+        if (reason == null) {
             log.warn("Submission rejected: task {} is past its due date {} and no late reason was given",
-                    taskId, task.getDueDate());
+                    task.getId(), task.getDueDate());
             throw new BadRequestException(
                     "This task was due on %s. Please provide a reason for the late submission."
                             .formatted(task.getDueDate()));
         }
+        return new Lateness(true, reason);
+    }
 
+    /** The next round's submission row, flushed so its id can name the storage directory. */
+    private TaskSubmission saveSubmission(Task task, SubmitWorkRequest request, UserPrincipal actor, Lateness lateness) {
         TaskSubmission submission = TaskSubmission.builder()
                 .task(task)
                 .submittedBy(userRepository.getReferenceById(actor.getId()))
-                .round(submissionRepository.findMaxRound(taskId) + 1)
+                .round(submissionRepository.findMaxRound(task.getId()) + 1)
                 .note(request.trimmedNote())
-                .late(late)
-                .lateReason(lateReason)
+                .late(lateness.late())
+                .lateReason(lateness.reason())
                 .build();
-        submission = submissionRepository.saveAndFlush(submission);   // need the id for the directory
+        return submissionRepository.saveAndFlush(submission);
+    }
 
-        String baseDir = "tasks/%s/submissions/%s".formatted(taskId, submission.getId());
+    /** Uploads the images and files; if the transaction rolls back, the uploaded objects are deleted. */
+    private void storeAttachments(TaskSubmission submission, List<MultipartFile> images, List<MultipartFile> files) {
+        String baseDir = "tasks/%s/submissions/%s".formatted(submission.getTask().getId(), submission.getId());
         List<String> uploadedKeys = new ArrayList<>();
         registerRollbackCleanup(uploadedKeys);
+        uploadAll(submission, images, baseDir + "/images", SubmissionFileKind.IMAGE, uploadedKeys);
+        uploadAll(submission, files, baseDir + "/files", SubmissionFileKind.FILE, uploadedKeys);
+    }
 
-        uploadAll(submission, imageList, baseDir + "/images", SubmissionFileKind.IMAGE, uploadedKeys);
-        uploadAll(submission, fileList, baseDir + "/files", SubmissionFileKind.FILE, uploadedKeys);
-
+    private void markInReview(Task task, UserPrincipal actor, String oldStatus, TaskSubmission submission,
+                              SubmitWorkRequest request, Lateness lateness) {
         task.setStatus(TaskStatus.IN_REVIEW);
         taskRepository.save(task);
         taskGroupService.onMemberChanged(task, actor.getId());
@@ -129,18 +160,9 @@ public class TaskSubmissionService {
                 TaskAuditService.values("status", oldStatus),
                 TaskAuditService.values("status", TaskStatus.IN_REVIEW.name(),
                         "submissionId", submission.getId(), "round", submission.getRound(),
-                        "images", imageList.size(), "files", fileList.size(),
-                        "late", late, "lateReason", lateReason),
-                late ? "Late submission: " + lateReason : null);
-
-        log.info("Task {} submitted (round {}) by {} with {} images, {} files{}",
-                taskId, submission.getRound(), actor.getId(), imageList.size(), fileList.size(),
-                late ? " (late, due " + task.getDueDate() + ")" : "");
-
-        eventPublisher.publishEvent(TaskEvent.submitted(
-                task, actor.getId(), nameOf(actor), oldStatus, submission.getId(), lateReason));
-
-        return toResponse(submission);
+                        "images", request.imageList().size(), "files", request.fileList().size(),
+                        "late", lateness.late(), "lateReason", lateness.reason()),
+                lateness.late() ? "Late submission: " + lateness.reason() : null);
     }
 
     @Transactional(readOnly = true)
