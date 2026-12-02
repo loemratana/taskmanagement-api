@@ -417,53 +417,17 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public EmployeeHierarchyResponse getHierarchy(UUID id) {
-
         // Inactive users are kept here: the reporting line is shown as it is recorded.
         List<User> users = userRepository.findAllForOrgChart();
         Map<UUID, User> usersById = users.stream().collect(Collectors.toMap(User::getId, Function.identity()));
         User subject = usersById.get(id);
-        if (subject == null)
-        {
+        if (subject == null) {
             log.warn("Hierarchy requested for unknown user {}", id);
             throw new ResourceNotFoundException("User not found: " + id);
         }
 
-        // Walk up: direct manager first, top-level last. visited guards against bad data cycles.
-        List<OrgMemberResponse> managementChain = new ArrayList<>();
-        Set<UUID> visited = new HashSet<>();
-        visited.add(id);
-        User current = usersById.get(managerIdOf(subject));
-        while (current != null && visited.add(current.getId()))
-        {
-            managementChain.add(toOrgMember(current, managementChain.size() + 1));
-            current = usersById.get(managerIdOf(current));
-        }
-
-        // Walk down breadth-first so subordinates come out grouped by level.
-        Map<UUID, List<User>> reportsByManager = groupByManager(users);
-        List<OrgMemberResponse> subordinates = new ArrayList<>();
-        Set<UUID> seen = new HashSet<>();
-        seen.add(id);
-        List<User> frontier = List.of(subject);
-        int level = 0;
-        while (!frontier.isEmpty())
-        {
-            level++;
-            List<User> next = new ArrayList<>();
-            for (User manager : frontier)
-            {
-                for (User report : reportsByManager.getOrDefault(manager.getId(), List.of()))
-                {
-                    if (seen.add(report.getId()))
-                    {
-                        subordinates.add(toOrgMember(report, level));
-                        next.add(report);
-                    }
-                }
-            }
-            frontier = next;
-        }
-
+        List<OrgMemberResponse> managementChain = managementChainOf(subject, usersById);
+        List<OrgMemberResponse> subordinates = subordinatesOf(subject, groupByManager(users));
         log.debug("Hierarchy built for user {}: {} manager(s) above, {} subordinate(s)",
                 id, managementChain.size(), subordinates.size());
         return EmployeeHierarchyResponse.builder()
@@ -473,6 +437,40 @@ public class UserServiceImpl implements UserService {
                 .managementChain(managementChain)
                 .subordinates(subordinates)
                 .build();
+    }
+
+    /** Walks up: direct manager first (level 1), top-level last. Stops at a cycle in bad data. */
+    private static List<OrgMemberResponse> managementChainOf(User subject, Map<UUID, User> usersById) {
+        List<OrgMemberResponse> chain = new ArrayList<>();
+        Set<UUID> visited = new HashSet<>();
+        visited.add(subject.getId());
+        User current = usersById.get(managerIdOf(subject));
+        while (current != null && visited.add(current.getId())) {
+            chain.add(toOrgMember(current, chain.size() + 1));
+            current = usersById.get(managerIdOf(current));
+        }
+        return chain;
+    }
+
+    /** Walks down breadth-first, so subordinates come out grouped by level (direct reports are level 1). */
+    private static List<OrgMemberResponse> subordinatesOf(User subject, Map<UUID, List<User>> reportsByManager) {
+        List<OrgMemberResponse> subordinates = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        seen.add(subject.getId());
+        List<User> frontier = List.of(subject);
+        for (int level = 1; !frontier.isEmpty(); level++) {
+            List<User> next = new ArrayList<>();
+            for (User manager : frontier) {
+                for (User report : reportsByManager.getOrDefault(manager.getId(), List.of())) {
+                    if (seen.add(report.getId())) {
+                        subordinates.add(toOrgMember(report, level));
+                        next.add(report);
+                    }
+                }
+            }
+            frontier = next;
+        }
+        return subordinates;
     }
 
     @Override
