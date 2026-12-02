@@ -17,7 +17,7 @@ Checkstyle (`config/checkstyle/checkstyle.xml`) enforces the mechanical rules; `
   external system that tests replace with a fake (`StorageService`, `TelegramBotClient`).
 - Constructor injection only (`@RequiredArgsConstructor` + `private final`), never `@Autowired` on fields.
 - Don't modify request DTOs inside a service; compute a local value instead.
-- Keep methods short (target under 60 lines). When a method does several things, give each a named private method.
+- Keep methods under 60 lines (Checkstyle enforces it). When a method does several things, give each a named private method.
 
 ### Shared rules: one home each
 

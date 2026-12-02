@@ -42,9 +42,8 @@
         </module>
 
         <!-- Size -->
-        <!-- Target is 60; three methods still exceed it (getPerformance, submit, score). Lower once they are split. -->
         <module name="MethodLength">
-            <property name="max" value="100"/>
+            <property name="max" value="60"/>
         </module>
         <module name="ParameterNumber">
             <property name="max" value="10"/>
