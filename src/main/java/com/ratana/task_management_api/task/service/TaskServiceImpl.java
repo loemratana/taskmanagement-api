@@ -10,6 +10,7 @@ import com.ratana.task_management_api.task.dto.request.TaskFilterRequest;
 import com.ratana.task_management_api.task.dto.request.UpdateTaskRequest;
 import com.ratana.task_management_api.task.dto.response.ManagerAssignedKpiResponse;
 import com.ratana.task_management_api.common.pagination.PageResponse;
+import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.task.dto.response.TaskAssignmentResponse;
 import com.ratana.task_management_api.task.dto.response.TaskResponse;
 import com.ratana.task_management_api.task.enums.AssignmentMode;
@@ -39,7 +40,6 @@ import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.task.specification.TaskSpecifications;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -49,7 +49,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.ZoneId;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -80,12 +80,7 @@ public class TaskServiceImpl implements TaskService {
     private final TaskAuditService taskAuditService;
     private final TaskGroupService taskGroupService;
     private final TaskKpiService taskKpiService;
-
-    /** Overdue filters in task lists use the business timezone's "today". */
-    @Value("${app.reminder.default-timezone:Asia/Phnom_Penh}")
-    void setReportZone(String zone) {
-        TaskSpecifications.setBusinessZone(ZoneId.of(zone));
-    }
+    private final BusinessClock businessClock;
 
     @Override
     @Transactional
@@ -533,7 +528,8 @@ public class TaskServiceImpl implements TaskService {
         UserPrincipal actor = resolveActor(userPrincipal);
         ViewScope scope = taskAuthorizationService.resolveViewScope(actor);
 
-        Specification<Task> spec = visibleActiveSpec(actor, scope).and(TaskSpecifications.fromFilter(filter));
+        Specification<Task> spec = visibleActiveSpec(actor, scope)
+                .and(TaskSpecifications.fromFilter(filter, businessClock.today()));
 
         // Newest first unless the client asks otherwise: without an order the database returns rows in
         // no particular order, so a just-created task could land outside the first page.
@@ -555,10 +551,11 @@ public class TaskServiceImpl implements TaskService {
         // Status and overdue are what we break down by, so they're ignored as filters here.
         filter.setTaskStatus(null);
         filter.setOverdue(null);
-        Specification<Task> spec = visibleActiveSpec(actor, scope).and(TaskSpecifications.fromFilter(filter));
+        LocalDate today = businessClock.today();
+        Specification<Task> spec = visibleActiveSpec(actor, scope).and(TaskSpecifications.fromFilter(filter, today));
 
         // One GROUP BY status query instead of a COUNT per status plus one for overdue.
-        Map<TaskStatus, TaskCountRepository.StatusCount> counts = taskRepository.countByStatusWithOverdue(spec);
+        Map<TaskStatus, TaskCountRepository.StatusCount> counts = taskRepository.countByStatusWithOverdue(spec, today);
         Map<String, Long> byStatus = new LinkedHashMap<>();
         long total = 0;
         long overdue = 0;

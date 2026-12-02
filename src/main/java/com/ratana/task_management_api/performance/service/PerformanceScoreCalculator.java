@@ -8,9 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Pure scoring rules, no database access. One person's tasks in a period become five 0-100
@@ -23,10 +21,6 @@ import java.util.Set;
 @Component
 @RequiredArgsConstructor
 public class PerformanceScoreCalculator {
-
-    /** Statuses where the assignee still owes work; past the due date these are overdue. */
-    private static final Set<TaskStatus> OWES_WORK =
-            EnumSet.of(TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.REJECTED, TaskStatus.BLOCKED);
 
     private final PerformanceProperties properties;
 
@@ -41,7 +35,7 @@ public class PerformanceScoreCalculator {
                             LocalDate dueDate, LocalDate deliveredDate, boolean lateWithReason, int rejections) {
 
         public boolean completed() {
-            return status == TaskStatus.APPROVED || status == TaskStatus.DONE;
+            return TaskStatus.COMPLETED.contains(status);
         }
     }
 
@@ -178,7 +172,7 @@ public class PerformanceScoreCalculator {
     }
 
     private static boolean isOverdue(TaskFacts task, LocalDate today) {
-        return task.dueDate() != null && task.dueDate().isBefore(today) && OWES_WORK.contains(task.status());
+        return task.dueDate() != null && task.dueDate().isBefore(today) && TaskStatus.OWES_WORK.contains(task.status());
     }
 
     /** Late = 0; on the due date = 50; submitted as soon as the task started = 100. */

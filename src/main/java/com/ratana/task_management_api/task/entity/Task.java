@@ -191,7 +191,15 @@ public class Task {
     }
 
     private static boolean isCompletedStatus(TaskStatus status) {
-        return status == TaskStatus.DONE || status == TaskStatus.APPROVED;
+        return status != null && status.isCompleted();
+    }
+
+    /**
+     * Past its due date and not finished; the same rule as {@code TaskSpecifications.overdue}.
+     * {@code today} is the business-timezone date ({@code BusinessClock.today()}).
+     */
+    public boolean isOverdueOn(LocalDate today) {
+        return dueDate != null && dueDate.isBefore(today) && !TaskStatus.FINISHED.contains(status);
     }
 
     /** True if user is the primary assignee or listed in multi-assignee assignments. */

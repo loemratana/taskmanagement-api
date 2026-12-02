@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.dashboard.service;
 
+import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.dashboard.dto.request.DashboardFilter;
 import com.ratana.task_management_api.dashboard.dto.response.DashboardSummaryResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
@@ -20,15 +21,12 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -60,9 +58,6 @@ public class DashboardServiceImpl implements DashboardService {
     private static final int RECENT_LIMIT   = 10;
     private static final int ACTIVITY_LIMIT = 10;
 
-    private static final List<TaskStatus> FINISHED_STATUSES =
-            List.of(TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.CANCELLED);
-
     private static final List<TaskStatus> STATUS_BREAKDOWN_ORDER = List.of(
             TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.IN_REVIEW,
             TaskStatus.DONE, TaskStatus.REJECTED
@@ -71,12 +66,9 @@ public class DashboardServiceImpl implements DashboardService {
     private final UserRepository userRepository;
     private final DepartmentService departmentService;
     private final TaskMapper taskMapper;
-    private final Clock clock;
-    private final EntityManager entityManager;
-
     /** "Today" for overdue counts is the business date, not the server's (UTC in Docker). */
-    @Value("${app.reminder.default-timezone:Asia/Phnom_Penh}")
-    private ZoneId businessZone = ZoneId.of("Asia/Phnom_Penh");
+    private final BusinessClock businessClock;
+    private final EntityManager entityManager;
 
     // =====================================================================
     // Public API
@@ -108,7 +100,7 @@ public class DashboardServiceImpl implements DashboardService {
     // =====================================================================
 
     private DashboardSummaryResponse buildSummary(Specification<Task> spec, boolean isAdmin) {
-        TaskCounts counts = countTasks(spec, LocalDate.ofInstant(clock.instant(), businessZone));
+        TaskCounts counts = countTasks(spec, businessClock.today());
 
         Long totalEmployees = null;
         Long totalManagers = null;
@@ -184,7 +176,7 @@ public class DashboardServiceImpl implements DashboardService {
             counts.total += count;
             if (rowStatus != null) {
                 counts.byStatus.merge(rowStatus, count, Long::sum);
-                if (!FINISHED_STATUSES.contains(rowStatus)) {
+                if (!rowStatus.isFinished()) {
                     counts.overdue += dueBefore;
                 }
             }

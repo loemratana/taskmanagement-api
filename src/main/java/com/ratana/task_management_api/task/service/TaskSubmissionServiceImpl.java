@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.task.service;
 
+import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.task.workflow.TaskWorkflowService;
 
 import com.ratana.task_management_api.file.config.AttachmentUploadPolicy;
@@ -39,13 +40,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
-import org.springframework.beans.factory.annotation.Value;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -66,11 +64,8 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
     private final ApplicationEventPublisher eventPublisher;
     private final TaskAuditService taskAuditService;
     private final TaskGroupService taskGroupService;
-    private final Clock clock;
-
-    /** Due dates are business-timezone dates; the JVM runs in UTC in Docker. Same setting as TaskMapper. */
-    @Value("${app.reminder.default-timezone:Asia/Phnom_Penh}")
-    private ZoneId businessZone = ZoneId.of("Asia/Phnom_Penh");
+    /** Due dates are business-timezone dates; the JVM runs in UTC in Docker. */
+    private final BusinessClock businessClock;
 
     @Override
     @Transactional
@@ -100,7 +95,7 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
 
         // Late = submitted after the due date (the due date itself is still on time). Checked before
         // any upload so a missing reason never leaves objects in storage.
-        LocalDate today = LocalDate.ofInstant(clock.instant(), businessZone);
+        LocalDate today = businessClock.today();
         boolean late = task.getDueDate() != null && today.isAfter(task.getDueDate());
         String lateReason = late ? request.trimmedLateReason() : null;
         if (late && lateReason == null) {

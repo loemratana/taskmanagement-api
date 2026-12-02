@@ -184,30 +184,27 @@ public final class TaskSpecifications {
                 : cb.conjunction();
     }
 
-    private static final List<TaskStatus> FINISHED_STATUSES =
-            List.of(TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.CANCELLED);
-
-    /** "Today" for overdue checks: the business timezone, not the server's (set once at startup). */
-    private static volatile java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Phnom_Penh");
-
-    public static void setBusinessZone(java.time.ZoneId zone) {
-        businessZone = zone;
-    }
-
-    public static Specification<Task> overdue(Boolean enabled) {
+    /**
+     * Past its due date and not finished. {@code today} is the business-timezone date
+     * ({@link com.ratana.task_management_api.common.time.BusinessClock#today()}), not the server's.
+     */
+    public static Specification<Task> overdue(Boolean enabled, LocalDate today) {
         return (root, query, cb) -> {
             if (!Boolean.TRUE.equals(enabled)) {
                 return cb.conjunction();
             }
             return cb.and(
                     cb.isNotNull(root.get("dueDate")),
-                    cb.lessThan(root.get("dueDate"), LocalDate.now(businessZone)),
-                    cb.not(root.get("status").in(FINISHED_STATUSES)));
+                    cb.lessThan(root.get("dueDate"), today),
+                    cb.not(root.get("status").in(TaskStatus.FINISHED)));
         };
     }
 
-    /** Combines every optional filter field on {@link TaskFilterRequest} with AND. */
-    public static Specification<Task> fromFilter(TaskFilterRequest filter) {
+    /**
+     * Combines every optional filter field on {@link TaskFilterRequest} with AND. {@code today} is the
+     * business-timezone date the overdue filter compares due dates with.
+     */
+    public static Specification<Task> fromFilter(TaskFilterRequest filter, LocalDate today) {
         return withStatus(filter.getTaskStatus())
                 .and(withPriority(filter.getPriority()))
                 .and(withDepartment(filter.getDepartmentId()))
@@ -216,7 +213,7 @@ public final class TaskSpecifications {
                 .and(withAssignedBy(filter.getAssignedById()))
                 .and(topLevelOnly(filter.getTopLevelOnly()))
                 .and(excludeNestedSubtasks(filter.getExcludeNestedSubtasks(), filter.getAssigneeId()))
-                .and(overdue(filter.getOverdue()))
+                .and(overdue(filter.getOverdue(), today))
                 .and(withKeyword(filter.getTitleContains()));
     }
 }

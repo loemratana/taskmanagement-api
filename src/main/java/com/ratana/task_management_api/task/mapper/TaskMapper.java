@@ -8,46 +8,28 @@ import com.ratana.task_management_api.task.enums.TaskStatus;
 import com.ratana.task_management_api.organization.entity.Department;
 import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.user.entity.User;
+import com.ratana.task_management_api.common.time.BusinessClock;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Component
+@RequiredArgsConstructor
 public class TaskMapper {
 
-    /** completedAt is sent as a business-timezone date, matching dueDate. */
-    private java.time.ZoneId reportZone = java.time.ZoneId.of("Asia/Phnom_Penh");
-
-    @org.springframework.beans.factory.annotation.Value("${app.reminder.default-timezone:Asia/Phnom_Penh}")
-    void setReportZone(String zone) {
-        this.reportZone = java.time.ZoneId.of(zone);
-    }
-
-    private java.time.Clock clock = java.time.Clock.systemUTC();
-
-    @org.springframework.beans.factory.annotation.Autowired
-    void setClock(java.time.Clock clock) {
-        this.clock = clock;
-    }
-
-    /** Same statuses as TaskSpecifications#overdue: a finished task is never overdue. */
-    private static final java.util.Set<TaskStatus> FINISHED =
-            java.util.EnumSet.of(TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.CANCELLED);
+    private final BusinessClock businessClock;
 
     /**
      * Past its due date (business timezone) and not finished. For a submittable task this is exactly
      * when submitting requires a late reason.
      */
     private boolean isOverdue(Task task) {
-        if (task.getDueDate() == null || FINISHED.contains(task.getStatus())) {
-            return false;
-        }
-        java.time.LocalDate today = java.time.LocalDate.ofInstant(clock.instant(), reportZone);
-        return today.isAfter(task.getDueDate());
-    }
-
-    private static boolean isCompleted(TaskStatus status) {
-        return status == TaskStatus.APPROVED || status == TaskStatus.DONE;
+        return task.isOverdueOn(businessClock.today());
     }
 
     public Task toEntity(CreateTaskRequest createTaskRequest) {
@@ -108,14 +90,12 @@ public class TaskMapper {
                 .memberCount(task.isGroupTask() ? task.countableSubtasks().size() : null)
                 .completedMemberCount(task.isGroupTask()
                         ? (int) task.countableSubtasks().stream()
-                                .filter(subtask -> isCompleted(subtask.getStatus())).count()
+                                .filter(subtask -> TaskStatus.COMPLETED.contains(subtask.getStatus())).count()
                         : null)
                 .startDate(task.getStartDate() != null ? task.getStartDate().atStartOfDay() : null)
                 .dueDate(task.getDueDate())
                 .overdue(isOverdue(task))
-                .completedAt(task.getCompletedAt() != null
-                        ? task.getCompletedAt().atZone(reportZone).toLocalDate()
-                        : null)
+                .completedAt(businessClock.dateOf(task.getCompletedAt()))
                 .progress(task.computeProgress())
                 .createdAt(task.getCreatedAt())
 
@@ -129,7 +109,7 @@ public class TaskMapper {
      * Must run inside a transaction — it reads the lazy {@code assignments} collection.
      */
     private List<TaskResponse.UserRef> mapAssignees(Task task) {
-        java.util.Map<java.util.UUID, TaskResponse.UserRef> byId = new java.util.LinkedHashMap<>();
+        Map<UUID, TaskResponse.UserRef> byId = new LinkedHashMap<>();
         if (task.getAssignee() != null) {
             byId.put(task.getAssignee().getId(), mapUser(task.getAssignee()));
         }
@@ -141,7 +121,7 @@ public class TaskMapper {
                 }
             }
         }
-        return new java.util.ArrayList<>(byId.values());
+        return new ArrayList<>(byId.values());
     }
 
     public TaskResponse.UserRef mapUser(User user) {

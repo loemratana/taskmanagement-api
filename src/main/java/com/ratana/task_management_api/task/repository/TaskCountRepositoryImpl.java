@@ -13,6 +13,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -23,7 +24,7 @@ class TaskCountRepositoryImpl implements TaskCountRepository {
     private EntityManager entityManager;
 
     @Override
-    public Map<TaskStatus, StatusCount> countByStatusWithOverdue(Specification<Task> spec) {
+    public Map<TaskStatus, StatusCount> countByStatusWithOverdue(Specification<Task> spec, LocalDate today) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<Object[]> query = cb.createQuery(Object[].class);
         Root<Task> root = query.from(Task.class);
@@ -31,7 +32,7 @@ class TaskCountRepositoryImpl implements TaskCountRepository {
         // SELECT status, COUNT(*), SUM(CASE WHEN <overdue> THEN 1 ELSE 0 END) ... GROUP BY status.
         // The overdue rule is the same specification the task list filter uses.
         Path<TaskStatus> status = root.get("status");
-        Predicate overdue = TaskSpecifications.overdue(true).toPredicate(root, query, cb);
+        Predicate overdue = TaskSpecifications.overdue(true, today).toPredicate(root, query, cb);
         Expression<Long> overdueFlag = cb.<Long>selectCase().when(overdue, 1L).otherwise(0L);
 
         Predicate where = spec.toPredicate(root, query, cb);

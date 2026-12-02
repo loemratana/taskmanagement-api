@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.user.service;
 
+import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.user.dto.response.UserPerformanceResponse;
 import com.ratana.task_management_api.task.enums.Priority;
 import com.ratana.task_management_api.task.enums.SubmissionStatus;
@@ -14,7 +15,6 @@ import com.ratana.task_management_api.task.repository.TaskSubmissionRepository;
 import com.ratana.task_management_api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +23,6 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -33,8 +32,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserPerformanceServiceImpl implements UserPerformanceService {
 
-    private static final Set<TaskStatus> COMPLETED = EnumSet.of(TaskStatus.DONE, TaskStatus.APPROVED);
-    private static final Set<TaskStatus> FINISHED = EnumSet.of(TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.CANCELLED);
     private static final int TREND_MONTHS = 6;
     private static final int UPCOMING_DAYS = 7;
     private static final int TASK_LIST_LIMIT = 10;
@@ -43,12 +40,7 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
     private final TaskRepository taskRepository;
     private final TaskSubmissionRepository taskSubmissionRepository;
 
-    private ZoneId reportZone = ZoneId.of("Asia/Phnom_Penh");
-
-    @Value("${app.reminder.default-timezone:Asia/Phnom_Penh}")
-    void setReportZone(String zone) {
-        this.reportZone = ZoneId.of(zone);
-    }
+    private final BusinessClock businessClock;
 
     @Override
     @Transactional(readOnly = true)
@@ -58,7 +50,7 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
-        LocalDate today = LocalDate.now(reportZone);
+        LocalDate today = businessClock.today();
 
         List<Task> tasks = taskRepository.findActiveByParticipant(userId).stream()
                 .filter(task -> inRange(createdDate(task), from, to))
@@ -74,11 +66,11 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
                 .collect(Collectors.toMap(submission -> submission.getTask().getId(), TaskSubmission::getReviewedAt,
                         (a, b) -> a.isAfter(b) ? a : b));
 
-        List<Task> completed = tasks.stream().filter(task -> COMPLETED.contains(task.getStatus())).toList();
+        List<Task> completed = tasks.stream().filter(task -> task.getStatus().isCompleted()).toList();
         long completedOnTime = completed.stream().filter(task -> isOnTime(task, approvedAt)).count();
-        List<Task> overdue = tasks.stream().filter(task -> isOverdue(task, today)).toList();
+        List<Task> overdue = tasks.stream().filter(task -> task.isOverdueOn(today)).toList();
         long cancelled = countStatus(tasks, TaskStatus.CANCELLED);
-        long active = tasks.stream().filter(task -> !FINISHED.contains(task.getStatus())).count();
+        long active = tasks.stream().filter(task -> !task.getStatus().isFinished()).count();
 
         UserPerformanceResponse.TaskSummary summary = UserPerformanceResponse.TaskSummary.builder()
                 .total(tasks.size())
@@ -130,7 +122,7 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
                 .priorityBreakdown(buildPriorityBreakdown(tasks, today))
                 .monthlyTrend(buildMonthlyTrend(tasks, approvedAt, today))
                 .upcomingDeadlines(tasks.stream()
-                        .filter(task -> !FINISHED.contains(task.getStatus()) && task.getDueDate() != null
+                        .filter(task -> !task.getStatus().isFinished() && task.getDueDate() != null
                                 && !task.getDueDate().isBefore(today) && !task.getDueDate().isAfter(today.plusDays(UPCOMING_DAYS)))
                         .sorted(Comparator.comparing(Task::getDueDate))
                         .limit(TASK_LIST_LIMIT)
@@ -208,13 +200,13 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
         List<UserPerformanceResponse.PriorityStats> breakdown = new ArrayList<>();
         for (Priority priority : Priority.values()) {
             List<Task> ofPriority = tasks.stream().filter(task -> task.getPriority() == priority).toList();
-            long completed = ofPriority.stream().filter(task -> COMPLETED.contains(task.getStatus())).count();
+            long completed = ofPriority.stream().filter(task -> task.getStatus().isCompleted()).count();
             long cancelled = countStatus(ofPriority, TaskStatus.CANCELLED);
             breakdown.add(UserPerformanceResponse.PriorityStats.builder()
                     .priority(priority)
                     .total(ofPriority.size())
                     .completed(completed)
-                    .overdue(ofPriority.stream().filter(task -> isOverdue(task, today)).count())
+                    .overdue(ofPriority.stream().filter(task -> task.isOverdueOn(today)).count())
                     .completionRate(percent(completed, ofPriority.size() - cancelled))
                     .build());
         }
@@ -226,7 +218,7 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
         Map<YearMonth, Long> assigned = tasks.stream()
                 .collect(Collectors.groupingBy(task -> YearMonth.from(createdDate(task)), Collectors.counting()));
         Map<YearMonth, List<Task>> completedByMonth = tasks.stream()
-                .filter(task -> COMPLETED.contains(task.getStatus()))
+                .filter(task -> task.getStatus().isCompleted())
                 .collect(Collectors.groupingBy(task -> YearMonth.from(completionDate(task, approvedAt))));
 
         List<UserPerformanceResponse.MonthlyTrend> trend = new ArrayList<>();
@@ -298,19 +290,15 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
         Instant at = task.getCompletedAt() != null
                 ? task.getCompletedAt()
                 : approvedAt.getOrDefault(task.getId(), task.getUpdatedAt());
-        return at != null ? at.atZone(reportZone).toLocalDate() : createdDate(task);
+        return at != null ? businessClock.dateOf(at) : createdDate(task);
     }
 
     private LocalDate createdDate(Task task) {
-        return task.getCreatedAt() != null ? task.getCreatedAt().atZone(reportZone).toLocalDate() : LocalDate.now(reportZone);
+        return task.getCreatedAt() != null ? businessClock.dateOf(task.getCreatedAt()) : businessClock.today();
     }
 
     private static boolean inRange(LocalDate date, LocalDate from, LocalDate to) {
         return (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to));
-    }
-
-    private static boolean isOverdue(Task task, LocalDate today) {
-        return task.getDueDate() != null && task.getDueDate().isBefore(today) && !FINISHED.contains(task.getStatus());
     }
 
     private static long countStatus(List<Task> tasks, TaskStatus status) {
