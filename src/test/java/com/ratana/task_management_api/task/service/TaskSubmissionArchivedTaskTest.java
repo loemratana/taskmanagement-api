@@ -37,7 +37,7 @@ class TaskSubmissionArchivedTaskTest {
     @Mock private TaskWorkflowService taskWorkflowService;
 
     @InjectMocks
-    private TaskSubmissionServiceImpl service;
+    private TaskSubmissionService service;
 
     private final UUID taskId = UUID.randomUUID();
     private final UUID submissionId = UUID.randomUUID();

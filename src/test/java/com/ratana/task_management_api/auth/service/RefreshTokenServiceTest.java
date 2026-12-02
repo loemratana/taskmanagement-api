@@ -25,12 +25,12 @@ import static org.mockito.Mockito.*;
 
 /** DEF-02: rotation must actually revoke the presented refresh token (TC-AUTH-06/07). */
 @ExtendWith(MockitoExtension.class)
-class RefreshTokenServiceImplTest {
+class RefreshTokenServiceTest {
 
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private JwtTokenProvider jwtTokenProvider;
     @Mock private TokenHasher tokenHasher;
-    @InjectMocks private RefreshTokenServiceImpl service;
+    @InjectMocks private RefreshTokenService service;
 
     private RefreshToken token;
 

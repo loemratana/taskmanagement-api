@@ -19,7 +19,7 @@ public class TaskWorkflowService {
 
     /**
      * Admins follow the same graph as everyone else; their permissions already cover every scope.
-     * Leaving the graph is only possible through the audited override endpoint (TaskServiceImpl.overrideStatus).
+     * Leaving the graph is only possible through the audited override endpoint (TaskService.overrideStatus).
      */
     public void assertCanChangeStatus(Task task, TaskStatus targetStatus, UserPrincipal actor) {
         try {

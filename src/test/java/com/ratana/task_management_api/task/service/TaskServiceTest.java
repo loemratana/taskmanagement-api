@@ -47,7 +47,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-public class TaskServiceImplTest {
+public class TaskServiceTest {
 
     @Mock private TaskRepository taskRepository;
     @Mock private TaskMapper taskMapper;
@@ -61,7 +61,7 @@ public class TaskServiceImplTest {
     @Mock private TaskSubmissionRepository taskSubmissionRepository;
 
     @InjectMocks
-    private TaskServiceImpl taskService;
+    private TaskService taskService;
 
     private MockedStatic<SecurityUtils> securityUtilsMock;
     private UserPrincipal actor;

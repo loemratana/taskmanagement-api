@@ -34,7 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class PasswordResetServiceImplTest {
+class PasswordResetServiceTest {
 
     private static final String EMAIL = "emp@example.com";
     private static final String IP = "10.0.0.1";
@@ -46,12 +46,12 @@ class PasswordResetServiceImplTest {
     @Mock private PasswordResetMailer mailer;
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
-    private PasswordResetServiceImpl service;
+    private PasswordResetService service;
     private User user;
 
     @BeforeEach
     void setUp() {
-        service = new PasswordResetServiceImpl(userRepository, codeRepository, passwordEncoder,
+        service = new PasswordResetService(userRepository, codeRepository, passwordEncoder,
                 refreshTokenService, authRateLimiter, mailer, 15, 5);
         user = spy(new User());
         user.setId(UUID.randomUUID());

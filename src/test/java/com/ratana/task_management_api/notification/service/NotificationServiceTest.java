@@ -33,12 +33,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Task notification rules in NotificationServiceImpl.handleTaskEvent: who is notified,
+ * Task notification rules in NotificationService.handleTaskEvent: who is notified,
  * what they are told, and when nobody is. send() is stubbed — its delivery pipeline
  * is not under test here.
  */
 @ExtendWith(MockitoExtension.class)
-class NotificationServiceImplTest {
+class NotificationServiceTest {
 
     @Mock private NotificationRepository notificationRepository;
     @Mock private NotificationDeliveryRepository deliveryRepository;
@@ -47,7 +47,7 @@ class NotificationServiceImplTest {
     @Mock private DepartmentTelegramGroupService departmentTelegramGroupService;
     @Mock private UserRepository userRepository;
 
-    private NotificationServiceImpl service;
+    private NotificationService service;
 
     private final UUID taskId = UUID.randomUUID();
     private final UUID departmentId = UUID.randomUUID();
@@ -57,7 +57,7 @@ class NotificationServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = spy(new NotificationServiceImpl(notificationRepository, deliveryRepository,
+        service = spy(new NotificationService(notificationRepository, deliveryRepository,
                 preferenceService, dispatcher, departmentTelegramGroupService, userRepository));
     }
 

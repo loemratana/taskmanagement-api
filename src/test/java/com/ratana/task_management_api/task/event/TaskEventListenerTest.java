@@ -16,7 +16,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * The listener only delegates and isolates failures; notification rules are
- * covered by NotificationServiceImplTest.
+ * covered by NotificationServiceTest.
  */
 @ExtendWith(MockitoExtension.class)
 class TaskEventListenerTest {

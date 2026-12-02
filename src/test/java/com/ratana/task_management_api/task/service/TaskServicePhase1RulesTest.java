@@ -42,7 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-/** Phase 1 rules in TaskServiceImpl: DEF-10, DEF-08 override, Q-07 reopen, DEF-17/Q-09, DEF-18, DEF-12 audit. */
+/** Phase 1 rules in TaskService: DEF-10, DEF-08 override, Q-07 reopen, DEF-17/Q-09, DEF-18, DEF-12 audit. */
 @ExtendWith(MockitoExtension.class)
 class TaskServicePhase1RulesTest {
 
@@ -55,7 +55,7 @@ class TaskServicePhase1RulesTest {
     @Mock private TaskSubmissionRepository taskSubmissionRepository;
     @Mock private TaskAuditService taskAuditService;
     @Mock private TaskGroupService taskGroupService;
-    @InjectMocks private TaskServiceImpl taskService;
+    @InjectMocks private TaskService taskService;
 
     private MockedStatic<SecurityUtils> securityUtils;
     private UserPrincipal actor;

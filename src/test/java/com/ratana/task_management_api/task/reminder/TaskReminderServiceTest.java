@@ -33,7 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-class TaskReminderServiceImplTest {
+class TaskReminderServiceTest {
 
     @Mock private TaskRepository taskRepository;
     @Mock private TaskReminderSettingRepository settingRepository;
@@ -42,7 +42,7 @@ class TaskReminderServiceImplTest {
     @Mock private NotificationService notificationService;
     @Mock private TaskAuditService taskAuditService;
 
-    private TaskReminderServiceImpl service;
+    private TaskReminderService service;
 
     private UUID taskId;
     private UUID assigneeId;
@@ -52,7 +52,7 @@ class TaskReminderServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new TaskReminderServiceImpl(
+        service = new TaskReminderService(
                 taskRepository, settingRepository, logRepository, taskAuthorizationService, notificationService,
                 taskAuditService);
         ReflectionTestUtils.setField(service, "defaultTimezone", "Asia/Phnom_Penh");

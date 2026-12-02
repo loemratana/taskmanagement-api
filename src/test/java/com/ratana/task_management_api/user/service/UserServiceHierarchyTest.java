@@ -20,11 +20,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class UserServiceImplHierarchyTest {
+class UserServiceHierarchyTest {
 
     @Mock private UserRepository userRepository;
 
-    @InjectMocks private UserServiceImpl service;
+    @InjectMocks private UserService service;
 
     private static User user(String name, User manager) {
         User user = new User();

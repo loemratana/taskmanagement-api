@@ -21,12 +21,12 @@ public enum TaskStatus {
     private static final Map<TaskStatus, Set<TaskStatus>> ALLOWED_TRANSITIONS = Map.of(
             TODO, Set.of(IN_PROGRESS, CANCELLED),
             IN_PROGRESS, Set.of(IN_REVIEW, BLOCKED, CANCELLED),
-            // The assignee flags a blocker (reason required, TaskServiceImpl) and resumes when it clears.
+            // The assignee flags a blocker (reason required, TaskService) and resumes when it clears.
             BLOCKED, Set.of(IN_PROGRESS, CANCELLED),
             IN_REVIEW, Set.of(APPROVED, REJECTED),
             REJECTED, Set.of(IN_PROGRESS, CANCELLED),
             APPROVED, Set.of(DONE),
-            // Reopen; restricted to tasks:transition:reopen:all and a reason (TaskServiceImpl).
+            // Reopen; restricted to tasks:transition:reopen:all and a reason (TaskService).
             DONE, Set.of(TODO),
             CANCELLED, Set.of(TODO)
     );

@@ -2,26 +2,136 @@ package com.ratana.task_management_api.organization.service;
 
 import com.ratana.task_management_api.organization.dto.request.DepartmentTelegramGroupRequest;
 import com.ratana.task_management_api.organization.dto.response.DepartmentTelegramGroupResponse;
+import com.ratana.task_management_api.common.exception.BadRequestException;
+import com.ratana.task_management_api.common.exception.DuplicateResourceException;
+import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
+import com.ratana.task_management_api.organization.mapper.DepartmentTelegramGroupMapper;
+import com.ratana.task_management_api.organization.entity.Department;
 import com.ratana.task_management_api.organization.entity.DepartmentTelegramGroup;
+import com.ratana.task_management_api.organization.repository.DepartmentRepository;
+import com.ratana.task_management_api.organization.repository.DepartmentTelegramGroupRepository;
+import com.ratana.task_management_api.infrastructure.messaging.TelegramBotClient;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface DepartmentTelegramGroupService {
+@Service
+@Slf4j
+@RequiredArgsConstructor
+public class DepartmentTelegramGroupService {
 
-    DepartmentTelegramGroupResponse create(DepartmentTelegramGroupRequest request);
+    private final DepartmentTelegramGroupRepository groupRepository;
+    private final DepartmentRepository departmentRepository;
+    private final DepartmentTelegramGroupMapper mapper;
+    private final TelegramBotClient telegramBotClient;
 
-    DepartmentTelegramGroupResponse update(UUID id, DepartmentTelegramGroupRequest request);
+    @Transactional
+    public DepartmentTelegramGroupResponse create(DepartmentTelegramGroupRequest request) {
+        if (groupRepository.existsByDepartmentId(request.getDepartmentId())) {
+            log.warn("Telegram group creation rejected: department {} already has one", request.getDepartmentId());
+            throw new DuplicateResourceException(
+                    "A Telegram group is already configured for department: " + request.getDepartmentId());
+        }
 
-    DepartmentTelegramGroupResponse getByDepartment(UUID departmentId);
+        Department department = departmentRepository.findById(request.getDepartmentId())
+                .orElseThrow(() -> {
+                    log.warn("Telegram group creation rejected: department {} not found", request.getDepartmentId());
+                    return new ResourceNotFoundException("Department not found with id: " + request.getDepartmentId());
+                });
 
-    List<DepartmentTelegramGroupResponse> getAll();
+        requireBotCanAccessChat(request.getChatId());
 
-    void deactivate(UUID id);
+        DepartmentTelegramGroup group = mapper.toEntity(request, department);
+        group.setVerifiedAt(Instant.now());
 
-    void sendTestMessage(UUID id);
+        DepartmentTelegramGroup saved = groupRepository.save(group);
+        log.info("Telegram group configured for department {} ({})", department.getName(), department.getId());
+
+        return mapper.toResponse(saved);
+    }
+
+    @Transactional
+    public DepartmentTelegramGroupResponse update(UUID id, DepartmentTelegramGroupRequest request) {
+        DepartmentTelegramGroup group = loadGroup(id);
+
+        if (!group.getDepartment().getId().equals(request.getDepartmentId())) {
+            log.warn("Telegram group {} update rejected: department cannot be changed", id);
+            throw new BadRequestException(
+                    "Department cannot be changed on an existing mapping — deactivate this one and create a new mapping instead.");
+        }
+
+        if (!Objects.equals(group.getChatId(), request.getChatId())) {
+            requireBotCanAccessChat(request.getChatId());
+            group.setVerifiedAt(Instant.now());
+            log.info("Telegram group {} chat changed and re-verified", id);
+        }
+
+        mapper.updateEntityFromRequest(request, group);
+
+        DepartmentTelegramGroup saved = groupRepository.save(group);
+        log.info("Telegram group mapping updated: {} ({})", saved.getDepartment().getName(), saved.getId());
+
+        return mapper.toResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public DepartmentTelegramGroupResponse getByDepartment(UUID departmentId) {
+        log.debug("Fetching Telegram group of department {}", departmentId);
+        return mapper.toResponse(groupRepository.findByDepartmentId(departmentId)
+                .orElseThrow(() -> {
+                    log.warn("No Telegram group configured for department {}", departmentId);
+                    return new ResourceNotFoundException("No Telegram group configured for department: " + departmentId);
+                }));
+    }
+
+    @Transactional(readOnly = true)
+    public List<DepartmentTelegramGroupResponse> getAll() {
+        log.debug("Fetching all Telegram group mappings");
+        return mapper.toResponseList(groupRepository.findAll());
+    }
+
+    @Transactional
+    public void deactivate(UUID id) {
+        DepartmentTelegramGroup group = loadGroup(id);
+        group.setActive(false);
+        groupRepository.save(group);
+        log.info("Telegram group mapping deactivated: {} ({})", group.getDepartment().getName(), id);
+    }
+
+    @Transactional(readOnly = true)
+    public void sendTestMessage(UUID id) {
+        DepartmentTelegramGroup group = loadGroup(id);
+        telegramBotClient.sendMessage(group.getChatId(),
+                "✅ <b>TMS test message</b>\nThis group is correctly configured for " + group.getDepartment().getName() + ".");
+        log.info("Test message sent to Telegram group {} ({})", id, group.getDepartment().getName());
+    }
 
     /** Used by TelegramGroupNotificationSender — not exposed over the API. */
-    Optional<DepartmentTelegramGroup> resolveActive(UUID departmentId);
+    @Transactional(readOnly = true)
+    public Optional<DepartmentTelegramGroup> resolveActive(UUID departmentId) {
+        return groupRepository.findByDepartmentIdAndActiveTrue(departmentId);
+    }
+
+    private void requireBotCanAccessChat(String chatId) {
+        if (!telegramBotClient.verifyChat(chatId)) {
+            log.warn("Telegram bot cannot access chat {}", chatId);
+            throw new BadRequestException(
+                    "The bot cannot access chat " + chatId + " — make sure it has been added to the group.");
+        }
+    }
+
+    private DepartmentTelegramGroup loadGroup(UUID id) {
+        return groupRepository.findById(id)
+                .orElseThrow(() -> {
+                    log.warn("Telegram group mapping not found: {}", id);
+                    return new ResourceNotFoundException("Telegram group mapping not found: " + id);
+                });
+    }
 }

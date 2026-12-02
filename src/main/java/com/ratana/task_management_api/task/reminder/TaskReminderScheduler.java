@@ -22,7 +22,7 @@ import java.util.List;
  * Ticks every minute, finds tasks with a due reminder slot, and hands each one to
  * {@link TaskReminderService#processDueReminder} for the actual claim-then-send work.
  * Uses a time window (not exact equality) so scheduler delay never silently skips a slot
- * within the window — see TaskReminderServiceImpl for the duplicate-prevention mechanism.
+ * within the window — see TaskReminderService for the duplicate-prevention mechanism.
  */
 @Slf4j
 @Component

@@ -44,7 +44,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class RoomServiceImplScheduleTest {
+class RoomServiceScheduleTest {
 
     private static final ZoneId PHNOM_PENH = ZoneId.of("Asia/Phnom_Penh");
     private static final LocalDate DAY = LocalDate.of(2026, 11, 12);
@@ -59,7 +59,7 @@ class RoomServiceImplScheduleTest {
     @Mock
     private RoomBookingMapper mapper;
 
-    private RoomServiceImpl service;
+    private RoomService service;
     private final User organizer = organizer();
 
     @BeforeEach
@@ -68,7 +68,7 @@ class RoomServiceImplScheduleTest {
                 15, 15, 240, 60, 10, 5_242_880L, 10, 10, 15, 30, 7, "test-secret");
         BookingTimePolicy timePolicy = new BookingTimePolicy(properties,
                 Clock.fixed(Instant.parse("2026-11-10T02:00:00Z"), ZoneOffset.UTC));
-        service = new RoomServiceImpl(roomRepository, bookingRepository, storageService, mapper, timePolicy, properties);
+        service = new RoomService(roomRepository, bookingRepository, storageService, mapper, timePolicy, properties);
     }
 
     @Test
@@ -151,7 +151,7 @@ class RoomServiceImplScheduleTest {
     void rejectsBadRanges() {
         assertThatThrownBy(() -> service.calendar(NEXT_DAY, DAY, null, null, null))
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("on or after");
-        assertThatThrownBy(() -> service.calendar(DAY, DAY.plusDays(RoomServiceImpl.MAX_CALENDAR_DAYS), null, null, null))
+        assertThatThrownBy(() -> service.calendar(DAY, DAY.plusDays(RoomService.MAX_CALENDAR_DAYS), null, null, null))
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("at most 31 days");
     }
 
