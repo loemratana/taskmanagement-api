@@ -62,10 +62,6 @@ public class DashboardServiceImpl implements DashboardService {
     private final EntityManager entityManager;
 
     @Override
-    // =====================================================================
-    // Public API
-    // =====================================================================
-
     @Transactional(readOnly = true)
     public DashboardSummaryResponse getSummary(UserPrincipal principal, DashboardFilter filter) {
         if (principal == null) {
@@ -86,9 +82,6 @@ public class DashboardServiceImpl implements DashboardService {
         return buildSummary(spec, isAdmin);
     }
 
-    // =====================================================================
-    // Core builder
-    // =====================================================================
 
     private DashboardSummaryResponse buildSummary(Specification<Task> spec, boolean isAdmin) {
         TaskCounts counts = countTasks(spec, businessClock.today());

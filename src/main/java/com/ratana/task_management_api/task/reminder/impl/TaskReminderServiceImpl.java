@@ -39,7 +39,9 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +119,18 @@ public class TaskReminderServiceImpl implements TaskReminderService {
     public TaskReminderSetting getOrCreateSettings(Task task) {
         return settingRepository.findByTaskId(task.getId())
                 .orElseGet(() -> createDefaultSettings(task));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, TaskReminderSetting> findSettings(Collection<UUID> taskIds) {
+        if (taskIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, TaskReminderSetting> byTask = new HashMap<>();
+        // getTask().getId() reads the id off the lazy proxy without loading the task.
+        settingRepository.findByTaskIdIn(taskIds).forEach(setting -> byTask.put(setting.getTask().getId(), setting));
+        return byTask;
     }
 
     private TaskReminderSetting createDefaultSettings(Task task) {

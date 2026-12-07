@@ -8,12 +8,12 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Department ranking for a month or quarter, visible to every signed-in user. Scoring rules live in
+ * Department ranking for a date range, a month or a quarter, visible to every signed-in user. Scoring rules live in
  * {@link PerformanceScoreCalculator}; this class loads the data and orders the result.
  */
 public interface PerformanceLeaderboardService {
 
-    /** A resolved period: [from, to] inclusive. */
+    /** A resolved period: [from, to] inclusive. {@code type} is null for a free date range. */
     record Period(PerformancePeriod type, LocalDate from, LocalDate to) {
     }
 
@@ -23,4 +23,12 @@ public interface PerformanceLeaderboardService {
      * @param limit        null = everyone
      */
     PerformanceLeaderboardResponse leaderboard(UUID departmentId, PerformancePeriod periodType, Integer year, Integer number, Integer limit, UserPrincipal actor);
+
+    /**
+     * Ranking over any date range, both ends inclusive; the response's {@code period} is null.
+     *
+     * @param from null = the first day of the current month
+     * @param to   null = the last day of the current month
+     */
+    PerformanceLeaderboardResponse leaderboard(UUID departmentId, LocalDate from, LocalDate to, Integer limit, UserPrincipal actor);
 }

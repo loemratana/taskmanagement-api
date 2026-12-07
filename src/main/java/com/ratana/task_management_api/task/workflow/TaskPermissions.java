@@ -23,6 +23,7 @@ public final class TaskPermissions {
 
     // Workflow
     public static final String TASK_TRANSITION_ADVANCE_OWN = "tasks:transition:advance:own";
+    public static final String TASK_TRANSITION_ADVANCE_ALL = "tasks:transition:advance:all";
 
     public static final String TASK_TRANSITION_REVIEW_ALL = "tasks:transition:review:all";
     public static final String TASK_TRANSITION_REVIEW_DEPARTMENT = "tasks:transition:review:department";

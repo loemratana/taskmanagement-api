@@ -18,6 +18,9 @@ public class NotificationResponse {
     private UUID id;
     private UUID recipientId;
     private UUID senderId;
+    /** Who caused the notification; null for system notifications (no sender). */
+    private String senderName;
+    private String senderAvatarUrl;
     private String title;
     private String message;
     private NotificationType type;

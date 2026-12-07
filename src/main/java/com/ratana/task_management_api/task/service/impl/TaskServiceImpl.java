@@ -58,11 +58,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -236,12 +238,8 @@ public class TaskServiceImpl implements TaskService {
                 throw new BadRequestException("Nobody active holds this position, so there is no one to assign.");
             }
         } else {
-            people = new ArrayList<>();
-            for (UUID userId : memberIds) {
-                User user = loadUser(userId, "Assignee not found");
-                assertAssignable(user);
-                people.add(user);
-            }
+            people = loadUsers(memberIds, "Assignee not found");
+            people.forEach(TaskServiceImpl::assertAssignable);
         }
         for (User person : people) {
             taskAuthorizationService.assertCanAssign(actor, task, person);
@@ -620,15 +618,13 @@ public class TaskServiceImpl implements TaskService {
         Task task = loadTask(taskId);
         assertNotGroupTask(task, "Add a person by creating a subtask with parentTaskId set to this task.");
 
-        List<User> users = new ArrayList<>();
-        for (UUID userId : new LinkedHashSet<>(request.getUserIds())) {
-            User user = loadUser(userId, "Assignee not found");
+        List<User> users = loadUsers(request.getUserIds(), "Assignee not found");
+        for (User user : users) {
             if (!user.isAccountEnabled()) {
-                log.warn("Assignment to task {} rejected: user {} is inactive", taskId, userId);
-                throw new BadRequestException("User is not active: " + userId);
+                log.warn("Assignment to task {} rejected: user {} is inactive", taskId, user.getId());
+                throw new BadRequestException("User is not active: " + user.getId());
             }
             taskAuthorizationService.assertCanAssign(actor, task, user);
-            users.add(user);
         }
 
         assertNotTerminal(task, "given new collaborators");
@@ -746,6 +742,28 @@ public class TaskServiceImpl implements TaskService {
             log.warn("Status change rejected: invalid status {}", status);
             throw new IllegalArgumentException("Invalid task status: " + status);
         }
+    }
+
+    /**
+     * The given users in request order, duplicates dropped, from one query (not one per id).
+     * Throws the same not-found error as {@link #loadUser} if any id is unknown.
+     */
+    private List<User> loadUsers(Collection<UUID> userIds, String message) {
+        Set<UUID> ids = new LinkedHashSet<>(userIds);
+        Map<UUID, User> byId = new HashMap<>();
+        for (User user : userRepository.findAllById(ids)) {
+            byId.put(user.getId(), user);
+        }
+        List<User> users = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            User user = byId.get(id);
+            if (user == null) {
+                log.warn("{}: {}", message, id);
+                throw new ResourceNotFoundException(message);
+            }
+            users.add(user);
+        }
+        return users;
     }
 
     private User loadUser(UUID userId, String message) {

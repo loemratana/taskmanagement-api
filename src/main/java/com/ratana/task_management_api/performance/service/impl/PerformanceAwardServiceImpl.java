@@ -238,7 +238,7 @@ public class PerformanceAwardServiceImpl implements PerformanceAwardService {
     }
 
     /** "November 2026", "Q4 2026" or "2026". */
-    static String label(PerformancePeriod period, int year, Integer number) {
+    public static String label(PerformancePeriod period, int year, Integer number) {
         return switch (period) {
             case YEARLY -> String.valueOf(year);
             case QUARTERLY -> "Q%d %d".formatted(number, year);

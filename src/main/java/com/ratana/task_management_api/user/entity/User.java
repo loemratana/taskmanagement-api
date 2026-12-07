@@ -28,6 +28,7 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.time.LocalDate;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
@@ -101,6 +102,10 @@ public class User  {
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
+
+    /** Optional. Only the month and day are shared with teammates (birthday celebrations). */
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
 
 
     @ManyToMany(fetch = FetchType.LAZY)

@@ -46,7 +46,7 @@ class TaskWorkflowRulesTest {
 
         admin = principal("ROLE_ADMIN", "tasks:assign:all", "tasks:update", "tasks:view:all",
                 "tasks:transition:review:all", "tasks:transition:close:all", "tasks:transition:cancel:all",
-                "tasks:transition:reopen:all", "tasks:transition:advance:own");
+                "tasks:transition:reopen:all", "tasks:transition:advance:own", "tasks:transition:advance:all");
         manager = principal("ROLE_MANAGER", "tasks:create", "tasks:update", "tasks:view:team", "tasks:assign:team",
                 "tasks:transition:advance:own", "tasks:transition:review:team", "tasks:transition:close:team",
                 "tasks:transition:cancel:team");
@@ -126,6 +126,19 @@ class TaskWorkflowRulesTest {
         task.setStatus(TaskStatus.TODO);
         assertThatThrownBy(() -> workflow.assertCanChangeStatus(task, TaskStatus.BLOCKED, employee))
                 .isInstanceOf(InvalidTaskTransitionException.class);
+    }
+
+    @Test
+    @DisplayName("tasks:transition:advance:all lets an admin advance a task they are not assigned to")
+    void advanceAll_adminAdvancesUnassignedTask() {
+        task.setStatus(TaskStatus.TODO);
+        assertThatCode(() -> workflow.assertCanChangeStatus(task, TaskStatus.IN_PROGRESS, admin))
+                .doesNotThrowAnyException();
+        task.setStatus(TaskStatus.IN_PROGRESS);
+        assertThatCode(() -> workflow.assertCanChangeStatus(task, TaskStatus.BLOCKED, admin))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> workflow.assertCanChangeStatus(task, TaskStatus.IN_REVIEW, admin))
+                .doesNotThrowAnyException();
     }
 
     @Test

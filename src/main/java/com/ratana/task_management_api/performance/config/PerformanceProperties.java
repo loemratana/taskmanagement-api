@@ -32,8 +32,8 @@ public record PerformanceProperties(
         @DefaultValue("0") double lateWithReasonCredit,
         /* true: collaborators on a shared task get the same credit as its primary assignee. */
         @DefaultValue("true") boolean countCollaborators,
-        /* Below this many counted tasks a person is listed as "not rated yet" (no stars, no rank). */
-        @DefaultValue("3") int minTasksForRating,
+        /* Below this many counted tasks a person has no stars or rank. 1 = stars from the first task. */
+        @DefaultValue("1") int minTasksForRating,
         /*
          * Fairness: a score is blended with fairnessBaseline as if the person had fairnessTasks extra tasks
          * at that score, so a few lucky tasks can't outrank a long, consistent record.

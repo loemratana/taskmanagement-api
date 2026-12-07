@@ -131,8 +131,9 @@ public class TaskAuthorizationServiceImpl implements TaskAuthorizationService {
             return canClose(actor, task);
         }
         if (target == TaskStatus.IN_PROGRESS || target == TaskStatus.IN_REVIEW || target == TaskStatus.BLOCKED) {
-            return permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_ADVANCE_OWN)
-                    && isAssignee(actor, task);
+            return permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_ADVANCE_ALL)
+                    || (permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_ADVANCE_OWN)
+                            && isAssignee(actor, task));
         }
         return false;
     }

@@ -39,6 +39,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -71,7 +73,10 @@ public class NotificationServiceImpl implements NotificationService {
         log.debug("Notification {} saved with deliveries on channels {}", notification.getId(), channels);
 
         dispatchAfterCommit(notification.getId());
-        return toResponse(notification);
+        User sender = notification.getSenderId() != null
+                ? userRepository.findById(notification.getSenderId()).orElse(null)
+                : null;
+        return toResponse(notification, sender);
     }
 
     private static void requireParticipants(NotificationRequest request) {
@@ -560,9 +565,15 @@ public class NotificationServiceImpl implements NotificationService {
     public Page<NotificationResponse> getMyNotifications(UUID currentUserId, Pageable pageable) {
         log.debug("Fetching notifications for user {} (page={}, size={})",
                 currentUserId, pageable.getPageNumber(), pageable.getPageSize());
-        return notificationRepository
-                .findByRecipientIdOrderByCreatedAtDesc(currentUserId, pageable)
-                .map(this::toResponse);
+        Page<Notification> page = notificationRepository.findByRecipientIdOrderByCreatedAtDesc(currentUserId, pageable);
+        // One query for every sender on the page, not one per notification.
+        Set<UUID> senderIds = page.getContent().stream()
+                .map(Notification::getSenderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, User> senders = senderIds.isEmpty() ? Map.of() : userRepository.findAllById(senderIds).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
+        return page.map(n -> toResponse(n, n.getSenderId() != null ? senders.get(n.getSenderId()) : null));
     }
 
     @Override
@@ -625,11 +636,13 @@ public class NotificationServiceImpl implements NotificationService {
         return new ResourceNotFoundException("Notification not found: " + notificationId);
     }
 
-    private NotificationResponse toResponse(Notification n) {
+    private NotificationResponse toResponse(Notification n, User sender) {
         return NotificationResponse.builder()
                 .id(n.getId())
                 .recipientId(n.getRecipientId())
                 .senderId(n.getSenderId())
+                .senderName(sender != null ? sender.getFullName() : null)
+                .senderAvatarUrl(sender != null ? sender.getAvatarUrl() : null)
                 .title(n.getTitle())
                 .message(n.getMessage())
                 .type(n.getType())

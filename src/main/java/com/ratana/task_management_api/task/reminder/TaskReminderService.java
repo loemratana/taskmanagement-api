@@ -4,6 +4,8 @@ import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 
 public interface TaskReminderService {
@@ -16,6 +18,9 @@ public interface TaskReminderService {
 
     /** Loads the task's reminder setting, self-provisioning system defaults on first use. Used by the scheduler. */
     TaskReminderSetting getOrCreateSettings(Task task);
+
+    /** Read-only. The persisted settings of the given tasks, keyed by task id; tasks without one are absent. */
+    Map<UUID, TaskReminderSetting> findSettings(Collection<UUID> taskIds);
 
     /**
      * The per-candidate unit of work: claim-then-send with duplicate protection via the

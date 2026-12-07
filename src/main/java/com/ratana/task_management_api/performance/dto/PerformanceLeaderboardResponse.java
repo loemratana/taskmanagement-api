@@ -7,11 +7,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** A department's ranking for one month or quarter. */
+/** A department's ranking for a date range, a month or a quarter. */
 @Builder
 public record PerformanceLeaderboardResponse(
         UUID departmentId,
         String departmentName,
+        /* MONTHLY / QUARTERLY / YEARLY; null for a free date range (GET /performance/leaderboard). */
         PerformancePeriod period,
         LocalDate from,
         LocalDate to,

@@ -122,7 +122,7 @@ app:
     # 0 = a late submission counts as late even with a reason; 0.5 = half credit; 1 = as if on time.
     late-with-reason-credit: ${PERFORMANCE_LATE_WITH_REASON_CREDIT:0}
     count-collaborators: ${PERFORMANCE_COUNT_COLLABORATORS:true}
-    min-tasks-for-rating: ${PERFORMANCE_MIN_TASKS_FOR_RATING:3}
+    min-tasks-for-rating: ${PERFORMANCE_MIN_TASKS_FOR_RATING:1}
     # Scores from few tasks are pulled toward the baseline, as if there were 5 extra tasks scoring 70.
     fairness-tasks: ${PERFORMANCE_FAIRNESS_TASKS:5}
     fairness-baseline: ${PERFORMANCE_FAIRNESS_BASELINE:70}

@@ -14,8 +14,9 @@ spring:
       ddl-auto: ${JPA_DDL_AUTO:validate}
     properties:
       hibernate:
-        format_sql: true
-        show_sql: true
+        # Printing every statement to the console slows each request; turn on only to inspect SQL.
+        format_sql: ${JPA_SHOW_SQL:false}
+        show_sql: ${JPA_SHOW_SQL:false}
 
 app:
   jwt:
@@ -26,7 +27,8 @@ app:
 logging:
   level:
     root: info
-    com.ratana.task_management_api: TRACE
+    # TRACE logs every step of every request; set APP_LOG_LEVEL=TRACE when you need it.
+    com.ratana.task_management_api: ${APP_LOG_LEVEL:DEBUG}
     org.springframework.web: info
     org.springframework.security: info
 

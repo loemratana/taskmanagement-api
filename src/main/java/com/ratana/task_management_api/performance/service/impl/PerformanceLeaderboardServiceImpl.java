@@ -58,14 +58,36 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
     @Transactional(readOnly = true)
     public PerformanceLeaderboardResponse leaderboard(UUID departmentId, PerformancePeriod periodType, Integer year,
                                                       Integer number, Integer limit, UserPrincipal actor) {
+        LocalDate today = today();
+        return build(departmentId, resolvePeriod(periodType, year, number, today), today, limit, actor);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PerformanceLeaderboardResponse leaderboard(UUID departmentId, LocalDate from, LocalDate to, Integer limit,
+                                                      UserPrincipal actor) {
+        LocalDate today = today();
+        YearMonth thisMonth = YearMonth.from(today);
+        LocalDate start = from != null ? from : thisMonth.atDay(1);
+        LocalDate end = to != null ? to : thisMonth.atEndOfMonth();
+        if (start.isAfter(end)) {
+            throw new BadRequestException("from must be on or before to.");
+        }
+        return build(departmentId, new Period(null, start, end), today, limit, actor);
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(clock.withZone(properties.zone()));
+    }
+
+    private PerformanceLeaderboardResponse build(UUID departmentId, Period period, LocalDate today, Integer limit,
+                                                 UserPrincipal actor) {
         UUID deptId = departmentId != null ? departmentId : actor != null ? actor.getDepartmentId() : null;
         if (deptId == null) {
             throw new BadRequestException("You don't belong to a department, so departmentId is required.");
         }
         Department department = departmentRepository.findById(deptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Department not found: " + deptId));
-        LocalDate today = LocalDate.now(clock.withZone(properties.zone()));
-        Period period = resolvePeriod(periodType, year, number, today);
 
         List<User> members = userRepository.findByDepartmentId(deptId).stream()
                 .filter(User::isAccountEnabled)
