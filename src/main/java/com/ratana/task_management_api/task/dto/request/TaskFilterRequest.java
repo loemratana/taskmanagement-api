@@ -5,6 +5,9 @@ import com.ratana.task_management_api.task.enums.TaskStatus;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDate;
 
 import java.util.UUID;
 
@@ -32,4 +35,10 @@ public class TaskFilterRequest {
     private Boolean excludeNestedSubtasks;
     /** true = only overdue tasks: due before today and not DONE/APPROVED/CANCELLED. */
     private Boolean overdue;
+    /** Only tasks due on or after this day (yyyy-MM-dd). Tasks without a due date are left out. */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate dueFrom;
+    /** Only tasks due on or before this day (yyyy-MM-dd). Tasks without a due date are left out. */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate dueTo;
 }

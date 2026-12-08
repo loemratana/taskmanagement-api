@@ -34,11 +34,14 @@ public record TaskEvent(
         String lateReason,      // SUBMITTED: set only when submitted after the due date (a reason is then required)
         UUID parentTaskId,      // set when the task is a subtask (e.g. a group task's member subtask)
         UUID submittedById,     // SUBMITTED, REVIEWED: who submitted the work (may be a collaborator)
-        List<UUID> collaboratorIds  // COLLABORATOR_ADDED: the people just added; otherwise every collaborator
+        List<UUID> collaboratorIds, // COLLABORATOR_ADDED: the people just added; otherwise every collaborator
+        List<UUID> reportsToIds // who the work is reported to (Task#reportsTo): creator, named reviewer, or the
+                                // department manager when neither is active
 ) {
 
     public TaskEvent {
         collaboratorIds = collaboratorIds == null ? List.of() : List.copyOf(collaboratorIds);
+        reportsToIds = reportsToIds == null ? List.of() : List.copyOf(reportsToIds);
     }
 
     public static TaskEvent assigned(Task task, UUID actorId, String actorName) {
@@ -119,6 +122,7 @@ public record TaskEvent(
                 .actorName(actorName)
                 .assigneeId(idOf(task.getAssignee()))
                 .creatorId(idOf(task.getCreator()))
+                .reportsToIds(task.reportsTo().stream().map(User::getId).toList())
                 .parentTaskId(task.getParentTask() != null ? task.getParentTask().getId() : null);
     }
 

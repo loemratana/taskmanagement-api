@@ -90,6 +90,14 @@ public class Task {
     @JoinColumn(name = "assigned_by_id")
     private User assignedBy;
 
+    /**
+     * Someone the creator named to review submitted work besides themselves; null when only the
+     * creator reviews. Work is always reported to the creator, never to a department manager.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewer_id")
+    private User reviewer;
+
 
     // multiple employees
     @OneToMany(
@@ -234,6 +242,46 @@ public class Task {
                 .anyMatch(a -> a.getUser() != null && userId.equals(a.getUser().getId()));
     }
 
+
+    /**
+     * The people the task's work is reported to: they review submissions and get the updates. Its
+     * creator and the reviewer the creator named, while their accounts are active. When neither is
+     * (the creator left and named no one), the manager of the task's department takes over, so the
+     * work never waits for someone who can't answer. Empty only when that department has no active
+     * manager either.
+     *
+     * <p>Not the assignee's own manager. Call inside a transaction: it follows lazy user links.
+     */
+    public List<User> reportsTo() {
+        List<User> people = new ArrayList<>(2);
+        if (creator != null && creator.isAccountEnabled()) {
+            people.add(creator);
+        }
+        if (reviewer != null && reviewer.isAccountEnabled()
+                && (creator == null || !reviewer.getId().equals(creator.getId()))) {
+            people.add(reviewer);
+        }
+        if (people.isEmpty() && department != null && department.isActive()
+                && department.getManager() != null && department.getManager().isAccountEnabled()) {
+            people.add(department.getManager());
+        }
+        return people;
+    }
+
+    /** True when {@code userId} is one of {@link #reportsTo()}: they may review, close and see the task. */
+    public boolean isReportedTo(UUID userId) {
+        return userId != null && reportsTo().stream().anyMatch(person -> userId.equals(person.getId()));
+    }
+
+    /**
+     * True when the work is reported to {@code userId} and nobody else: their own task with no active
+     * reviewer, or the department manager's own work once they stand in for a creator who left. No
+     * one else could decide on it, so their submission completes it. False when nobody can review.
+     */
+    public boolean isReportedOnlyTo(UUID userId) {
+        List<User> people = reportsTo();
+        return userId != null && !people.isEmpty() && people.stream().allMatch(person -> userId.equals(person.getId()));
+    }
 
     public void addAssignment(TaskAssignment assignment) {
         assignments.add(assignment);

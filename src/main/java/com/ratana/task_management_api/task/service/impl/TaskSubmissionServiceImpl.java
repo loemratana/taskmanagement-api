@@ -29,6 +29,7 @@ import com.ratana.task_management_api.task.entity.TaskSubmissionFile;
 import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.task.repository.TaskRepository;
 import com.ratana.task_management_api.task.repository.TaskSubmissionRepository;
+import com.ratana.task_management_api.user.enums.UserStatus;
 import com.ratana.task_management_api.user.repository.UserRepository;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.infrastructure.storage.StorageService;
@@ -88,6 +89,9 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
         TaskSubmission submission = saveSubmission(task, request, actor, lateness);
         storeAttachments(submission, imageList, fileList);
         markInReview(task, actor, oldStatus, submission, request, lateness);
+        if (task.isReportedOnlyTo(actor.getId())) {
+            closeOwnTask(task, submission, actor);   // there's no one else to send it to
+        }
 
         log.info("Task {} submitted (round {}) by {} with {} images, {} files{}",
                 taskId, submission.getRound(), actor.getId(), imageList.size(), fileList.size(),
@@ -110,6 +114,28 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
             log.debug("Task {} auto-started ({} -> IN_PROGRESS) before submission", task.getId(), status);
         }
         taskWorkflowService.assertCanChangeStatus(task, TaskStatus.IN_REVIEW, actor);
+    }
+
+    /**
+     * Approves a submission that is reported only to its submitter (see Task#isReportedOnlyTo) and
+     * closes the task (IN_REVIEW -> APPROVED -> DONE).
+     */
+    private void closeOwnTask(Task task, TaskSubmission submission, UserPrincipal actor) {
+        taskWorkflowService.assertCanChangeStatus(task, TaskStatus.APPROVED, actor);
+        task.setStatus(TaskStatus.APPROVED);
+        taskWorkflowService.assertCanChangeStatus(task, TaskStatus.DONE, actor);
+        task.setStatus(TaskStatus.DONE);
+        submission.setStatus(SubmissionStatus.APPROVED);
+        submission.setReviewedBy(submission.getSubmittedBy());
+        submission.setReviewedAt(Instant.now());
+        taskRepository.save(task);
+        taskGroupService.onMemberChanged(task, actor.getId());
+        taskAuditService.record(task, actor.getId(), TaskAuditAction.SUBMISSION_REVIEWED,
+                TaskAuditService.values("status", TaskStatus.IN_REVIEW.name()),
+                TaskAuditService.values("status", TaskStatus.DONE.name(), "submissionId", submission.getId(),
+                        "round", submission.getRound(), "decision", SubmissionStatus.APPROVED.name()),
+                "Reported only to the submitter: completed without review");
+        log.info("Task {} completed by {} without review (reported only to them)", task.getId(), actor.getId());
     }
 
     /** Whether the submission is late, and the reason the submitter gave (null when on time). */
@@ -194,20 +220,10 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<TaskSubmissionResponse> listPendingReview(Pageable pageable, UserPrincipal actor) {
-        Page<TaskSubmission> page;
-        if (taskAuthorizationService.canReviewAll(actor)) {
-            page = submissionRepository.findByStatusAndTaskActiveTrueAndSubmittedByIdNot(
-                    SubmissionStatus.PENDING, actor.getId(), pageable);
-        } else if (taskAuthorizationService.canReviewDepartment(actor)) {
-            page = submissionRepository.findByStatusAndTaskDepartmentIdAndTaskActiveTrueAndSubmittedByIdNot(
-                    SubmissionStatus.PENDING, actor.getDepartmentId(), actor.getId(), pageable);
-        } else if (taskAuthorizationService.canReviewTeam(actor)) {
-            page = submissionRepository.findByStatusForDirectReportsOf(
-                    SubmissionStatus.PENDING, actor.getId(), pageable);
-        } else {
-            log.warn("Access denied: user {} may not list submissions for review", actor.getId());
-            throw new AccessDeniedException("You do not have permission to review submissions.");
-        }
+        // Work is reported to the task's creator (and the reviewer they named), whatever anyone's role;
+        // the department manager steps in once neither account is active.
+        Page<TaskSubmission> page = submissionRepository.findPendingReportedTo(
+                SubmissionStatus.PENDING, actor.getId(), UserStatus.ACTIVE, pageable);
         log.debug("Listed {} pending submission(s) for reviewer {}", page.getTotalElements(), actor.getId());
         return PageResponse.from(page.map(this::toResponse));
     }
@@ -253,8 +269,7 @@ public class TaskSubmissionServiceImpl implements TaskSubmissionService {
         String oldStatus = task.getStatus().name();
         task.setStatus(target);
 
-        // Approving closes the task in the same call when the reviewer may close it (APPROVED -> DONE).
-        // A reviewer without close permission leaves it APPROVED for someone who can.
+        // Approving closes the task in the same call (APPROVED -> DONE): whoever may approve may close.
         if (approved && taskAuthorizationService.canClose(actor, task)) {
             taskWorkflowService.assertCanChangeStatus(task, TaskStatus.DONE, actor);
             task.setStatus(TaskStatus.DONE);

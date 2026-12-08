@@ -8,9 +8,11 @@ import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.infrastructure.storage.StorageService;
+import com.ratana.task_management_api.organization.entity.Department;
 import com.ratana.task_management_api.task.dto.request.SubmitWorkRequest;
 import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.task.entity.TaskSubmission;
+import com.ratana.task_management_api.task.enums.SubmissionStatus;
 import com.ratana.task_management_api.task.enums.TaskStatus;
 import com.ratana.task_management_api.task.event.TaskEvent;
 import com.ratana.task_management_api.task.repository.TaskRepository;
@@ -154,5 +156,118 @@ class TaskSubmissionServiceImplTest {
         assertThat(saved.getValue().isLate()).isTrue();
         assertThat(saved.getValue().getLateReason()).isEqualTo("Printer broke");
         assertThat(task.getStatus()).isEqualTo(TaskStatus.IN_REVIEW);
+    }
+
+    @Test
+    @DisplayName("Own task with no reviewer: submitting completes it, nobody reviews")
+    void submit_ownTask_closesWithoutReview() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User self = new User();
+        self.setId(actorId);
+        task.setCreator(self);
+
+        TaskSubmission submission = submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.DONE);
+        assertThat(submission.getStatus()).isEqualTo(SubmissionStatus.APPROVED);
+        assertThat(submission.getReviewedAt()).isNotNull();
+        verify(taskWorkflowService).assertCanChangeStatus(task, TaskStatus.APPROVED, actor);
+        verify(taskWorkflowService).assertCanChangeStatus(task, TaskStatus.DONE, actor);
+    }
+
+    @Test
+    @DisplayName("Task someone else created: the submission waits in review for them")
+    void submit_assignedTask_waitsForCreator() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        task.setCreator(creator);
+
+        TaskSubmission submission = submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.IN_REVIEW);
+        assertThat(submission.getStatus()).isEqualTo(SubmissionStatus.PENDING);
+        verify(taskWorkflowService, never()).assertCanChangeStatus(task, TaskStatus.DONE, actor);
+    }
+
+    @Test
+    @DisplayName("Own task with a named reviewer: the submission waits for that reviewer")
+    void submit_ownTaskWithReviewer_waitsForReviewer() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User self = new User();
+        self.setId(actorId);
+        User reviewer = new User();
+        reviewer.setId(UUID.randomUUID());
+        task.setCreator(self);
+        task.setReviewer(reviewer);
+
+        submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.IN_REVIEW);
+    }
+
+    @Test
+    @DisplayName("Own task whose reviewer has left: no one else to send it to, so submitting completes it")
+    void submit_ownTaskReviewerInactive_closes() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User self = new User();
+        self.setId(actorId);
+        User reviewer = new User();
+        reviewer.setId(UUID.randomUUID());
+        reviewer.setActive(false);
+        task.setCreator(self);
+        task.setReviewer(reviewer);
+
+        submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("Department manager standing in for a creator who left submits their own work: it completes")
+    void submit_standInManagersOwnWork_closes() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        creator.setActive(false);
+        User manager = new User();
+        manager.setId(actorId);
+        Department department = new Department();
+        department.setId(UUID.randomUUID());
+        department.setManager(manager);
+        task.setCreator(creator);
+        task.setDepartment(department);
+
+        submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("Creator left and nobody can stand in: the work waits in review, it is never auto-approved")
+    void submit_nobodyToReview_waits() {
+        Task task = givenTask(TaskStatus.IN_PROGRESS, TODAY);
+        givenSavesWork(task);
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        creator.setActive(false);
+        task.setCreator(creator);
+
+        TaskSubmission submission = submitAndCapture(task);
+
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.IN_REVIEW);
+        assertThat(submission.getStatus()).isEqualTo(SubmissionStatus.PENDING);
+    }
+
+    private TaskSubmission submitAndCapture(Task task) {
+        service.submit(task.getId(), request(null), actor);
+        ArgumentCaptor<TaskSubmission> saved = ArgumentCaptor.forClass(TaskSubmission.class);
+        verify(submissionRepository).saveAndFlush(saved.capture());
+        return saved.getValue();
     }
 }

@@ -50,6 +50,36 @@ class TaskSpecificationsQueryTest {
         }
     }
 
+    @Test
+    @DisplayName("dueFrom/dueTo keep exactly the tasks due inside the range, both ends included")
+    void dueBetween_matchesInMemoryRule() {
+        List<Task> all = taskRepository.findAll();
+        List<LocalDate> dueDates = all.stream()
+                .map(Task::getDueDate)
+                .filter(java.util.Objects::nonNull)
+                .sorted()
+                .toList();
+        // Use real due dates as the ends, so both boundaries are exercised.
+        LocalDate from = dueDates.isEmpty() ? LocalDate.now() : dueDates.get(dueDates.size() / 4);
+        LocalDate to = dueDates.isEmpty() ? LocalDate.now() : dueDates.get(dueDates.size() * 3 / 4);
+
+        long expected = all.stream()
+                .filter(task -> task.getDueDate() != null
+                        && !task.getDueDate().isBefore(from)
+                        && !task.getDueDate().isAfter(to))
+                .count();
+        assertThat(taskRepository.count(TaskSpecifications.dueBetween(from, to))).isEqualTo(expected);
+
+        // Open-ended: only a start.
+        long fromOnly = all.stream()
+                .filter(task -> task.getDueDate() != null && !task.getDueDate().isBefore(from))
+                .count();
+        assertThat(taskRepository.count(TaskSpecifications.dueBetween(from, null))).isEqualTo(fromOnly);
+
+        // A range that ends before it starts matches nothing.
+        assertThat(taskRepository.count(TaskSpecifications.dueBetween(to.plusDays(1), from))).isZero();
+    }
+
     private static Specification<Task> spec(UUID assigneeId) {
         TaskFilterRequest filter = new TaskFilterRequest();
         filter.setAssigneeId(assigneeId);

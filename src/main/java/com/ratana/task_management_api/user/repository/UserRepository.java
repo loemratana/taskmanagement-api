@@ -34,6 +34,11 @@ public interface UserRepository extends JpaRepository<User, UUID> , JpaSpecifica
     @EntityGraph(attributePaths = {"position"})
     List<User> findByDepartmentId(UUID departmentId);
 
+    /** Users born in the given month (1-12), with their department; the day is checked by the caller. */
+    @Query("SELECT u FROM User u LEFT JOIN FETCH u.department WHERE u.dateOfBirth IS NOT NULL"
+            + " AND EXTRACT(MONTH FROM u.dateOfBirth) = :month")
+    List<User> findByBirthMonth(@Param("month") int month);
+
     @EntityGraph(attributePaths = {"department", "position"})
     List<User> findByPositionId(UUID positionId);
 

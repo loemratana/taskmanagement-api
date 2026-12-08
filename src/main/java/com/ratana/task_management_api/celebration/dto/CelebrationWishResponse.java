@@ -1,6 +1,5 @@
 package com.ratana.task_management_api.celebration.dto;
 
-import com.ratana.task_management_api.celebration.enums.CelebrationGift;
 import lombok.Builder;
 
 import java.time.Instant;
@@ -12,8 +11,11 @@ public record CelebrationWishResponse(
         UUID senderId,
         String senderName,
         String senderAvatarUrl,
-        CelebrationGift gift,
         String message,
+        /* An emoji, or null. */
+        String reaction,
+        /* An app sticker key, or null. */
+        String sticker,
         Instant createdAt
 ) {
 }

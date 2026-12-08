@@ -16,12 +16,14 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Tells every active member of the department about a new award: an in-app notification plus a
- * push to their phones. Runs only after the award is committed, so a rolled-back or duplicate
+ * Tells every active member of the department, and its manager (who may not be a member), about a
+ * new award: an in-app notification plus a push to their phones. Runs only after the award is committed, so a rolled-back or duplicate
  * award never notifies anyone.
  */
 @Component
@@ -37,9 +39,7 @@ public class PerformanceAwardNotifier {
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPublished(PerformanceAwardPublishedEvent event) {
-        List<User> recipients = userRepository.findByDepartmentId(event.departmentId()).stream()
-                .filter(User::isAccountEnabled)
-                .toList();
+        List<User> recipients = recipients(event);
         int sent = 0;
         for (User recipient : recipients) {
             try {
@@ -63,5 +63,15 @@ public class PerformanceAwardNotifier {
         }
         log.info("Award {} notified {}/{} member(s) of department {}",
                 event.awardId(), sent, recipients.size(), event.departmentId());
+    }
+
+    /** Active members of the department, plus its manager when they aren't a member. */
+    List<User> recipients(PerformanceAwardPublishedEvent event) {
+        Map<UUID, User> people = new LinkedHashMap<>();
+        userRepository.findByDepartmentId(event.departmentId()).forEach(user -> people.put(user.getId(), user));
+        if (event.managerId() != null && !people.containsKey(event.managerId())) {
+            userRepository.findById(event.managerId()).ifPresent(manager -> people.put(manager.getId(), manager));
+        }
+        return people.values().stream().filter(User::isAccountEnabled).toList();
     }
 }

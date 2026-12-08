@@ -201,6 +201,30 @@ public final class TaskSpecifications {
     }
 
     /**
+     * Due within [from, to], both ends inclusive; either end may be null (open-ended). Any bound leaves
+     * out tasks without a due date. A range that ends before it starts matches nothing.
+     */
+    public static Specification<Task> dueBetween(LocalDate from, LocalDate to) {
+        return (root, query, cb) -> {
+            if (from == null && to == null) {
+                return cb.conjunction();
+            }
+            if (from != null && to != null && to.isBefore(from)) {
+                return cb.disjunction();
+            }
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.isNotNull(root.get("dueDate")));
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("dueDate"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("dueDate"), to));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    /**
      * Combines every optional filter field on {@link TaskFilterRequest} with AND. {@code today} is the
      * business-timezone date the overdue filter compares due dates with.
      */
@@ -214,6 +238,7 @@ public final class TaskSpecifications {
                 .and(topLevelOnly(filter.getTopLevelOnly()))
                 .and(excludeNestedSubtasks(filter.getExcludeNestedSubtasks(), filter.getAssigneeId()))
                 .and(overdue(filter.getOverdue(), today))
+                .and(dueBetween(filter.getDueFrom(), filter.getDueTo()))
                 .and(withKeyword(filter.getTitleContains()));
     }
 }

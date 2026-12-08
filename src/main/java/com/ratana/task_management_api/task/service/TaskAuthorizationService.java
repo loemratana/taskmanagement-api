@@ -35,16 +35,11 @@ public interface TaskAuthorizationService {
 
     boolean canTransition(UserPrincipal actor, Task task, TaskStatus target);
 
+    /**
+     * Approve or reject submitted work: only the task's creator, or the reviewer the creator named.
+     * Not decided by permission scope or by who manages the assignee.
+     */
     boolean canReview(UserPrincipal actor, Task task);
-
-    /** Reviewer may review tasks in every department (same rule as the all-scope branch of canReview). */
-    boolean canReviewAll(UserPrincipal actor);
-
-    /** Reviewer may review tasks in their own department only. */
-    boolean canReviewDepartment(UserPrincipal actor);
-
-    /** Reviewer may review their direct reports' tasks only. */
-    boolean canReviewTeam(UserPrincipal actor);
 
     /** Archiving (soft delete) needs tasks:delete and is limited to tasks the actor can see. */
     boolean canArchive(UserPrincipal actor, Task task);

@@ -3,6 +3,7 @@ package com.ratana.task_management_api.task.controller;
 import com.ratana.task_management_api.task.dto.response.TaskCountsResponse;
 import com.ratana.task_management_api.task.dto.request.AssignMultipleUsersRequest;
 import com.ratana.task_management_api.task.dto.request.AssignTaskRequest;
+import com.ratana.task_management_api.task.dto.request.SetReviewerRequest;
 import com.ratana.task_management_api.task.dto.request.CreateTaskRequest;
 import com.ratana.task_management_api.task.reminder.ReminderSettingsUpdateRequest;
 import com.ratana.task_management_api.task.dto.request.TaskCommentRequest;
@@ -20,6 +21,7 @@ import com.ratana.task_management_api.task.dto.response.TaskResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.task.service.TaskAuditService;
 import com.ratana.task_management_api.task.service.TaskCommentService;
+import com.ratana.task_management_api.task.service.TaskReviewerService;
 import com.ratana.task_management_api.task.reminder.TaskReminderService;
 import com.ratana.task_management_api.task.service.TaskService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -62,6 +64,7 @@ public class TaskController {
     private final TaskCommentService taskCommentService;
     private final TaskReminderService taskReminderService;
     private final TaskAuditService taskAuditService;
+    private final TaskReviewerService taskReviewerService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Create task", description = "Create a new task and optionally assign a user.")
@@ -140,6 +143,19 @@ public class TaskController {
             @PathVariable UUID id,
             @Valid @RequestBody AssignTaskRequest request) {
         return ResponseEntity.ok(ApiResponse.success(taskService.assignTask(id, request)));
+    }
+
+    @PatchMapping(value = "/{id}/reviewer", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Choose the task's reviewer",
+            description = "Submitted work always goes to the task's creator for review. The creator may also name one "
+                    + "other person who can approve or reject it ({\"reviewerId\": \"...\"}), or clear it with "
+                    + "{\"reviewerId\": null}. Only the creator may call this (403). The reviewer must be active and "
+                    + "not one of the people doing the task (400).")
+    public ResponseEntity<ApiResponse<TaskResponse>> setReviewer(
+            @PathVariable UUID id,
+            @RequestBody SetReviewerRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(taskReviewerService.setReviewer(id, request.reviewerId(), principal)));
     }
 
     @PostMapping(value = "/{id}/assignees", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

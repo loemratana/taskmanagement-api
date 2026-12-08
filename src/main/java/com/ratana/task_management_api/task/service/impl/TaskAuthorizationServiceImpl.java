@@ -76,7 +76,8 @@ public class TaskAuthorizationServiceImpl implements TaskAuthorizationService {
                 && isAssignee(actor, task)) {
             return true;
         }
-        return isCreator(actor, task) || isAssignee(actor, task);
+        // The creator and the reviewer they named see it wherever it sits: the work is reported to them.
+        return task.isReportedTo(actor.getId()) || isAssignee(actor, task);
     }
 
     @Override
@@ -140,33 +141,8 @@ public class TaskAuthorizationServiceImpl implements TaskAuthorizationService {
 
     @Override
     public boolean canReview(UserPrincipal actor, Task task) {
-        if (permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_ALL)
-                || permissionService.hasPermission(actor, TaskPermissions.TASK_ASSIGN_ALL)) {
-            return true;
-        }
-        if (permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_DEPARTMENT)
-                && sameDepartment(actor, task)) {
-            return true;
-        }
-        return permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_TEAM)
-                && isDirectReportTask(actor, task);
-    }
-
-    @Override
-    public boolean canReviewAll(UserPrincipal actor) {
-        return permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_ALL)
-                || permissionService.hasPermission(actor, TaskPermissions.TASK_ASSIGN_ALL);
-    }
-
-    @Override
-    public boolean canReviewDepartment(UserPrincipal actor) {
-        return actor.getDepartmentId() != null
-                && permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_DEPARTMENT);
-    }
-
-    @Override
-    public boolean canReviewTeam(UserPrincipal actor) {
-        return permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_REVIEW_TEAM);
+        // Work is reported to whoever created the task (and the reviewer they named), whatever their role.
+        return task.isReportedTo(actor.getId());
     }
 
     @Override
@@ -184,7 +160,9 @@ public class TaskAuthorizationServiceImpl implements TaskAuthorizationService {
 
     @Override
     public boolean canClose(UserPrincipal actor, Task task) {
-        if (permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_CLOSE_ALL)) {
+        // Whoever may approve the work may also close it, so an approval never leaves it stuck in APPROVED.
+        if (task.isReportedTo(actor.getId())
+                || permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_CLOSE_ALL)) {
             return true;
         }
         if (permissionService.hasPermission(actor, TaskPermissions.TASK_TRANSITION_CLOSE_DEPARTMENT)

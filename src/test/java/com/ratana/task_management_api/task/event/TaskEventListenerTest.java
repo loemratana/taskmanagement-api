@@ -52,6 +52,6 @@ class TaskEventListenerTest {
 
     private static TaskEvent event() {
         return new TaskEvent(TaskEventType.ASSIGNED, UUID.randomUUID(), "Write report", UUID.randomUUID(),
-                UUID.randomUUID(), "Alice", UUID.randomUUID(), UUID.randomUUID(), null, null, null, null, null, null, null, null);
+                UUID.randomUUID(), "Alice", UUID.randomUUID(), UUID.randomUUID(), null, null, null, null, null, null, null, null, null);
     }
 }

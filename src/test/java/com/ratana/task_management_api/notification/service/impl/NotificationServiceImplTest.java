@@ -13,7 +13,6 @@ import com.ratana.task_management_api.organization.entity.DepartmentTelegramGrou
 import com.ratana.task_management_api.notification.repository.NotificationDeliveryRepository;
 import com.ratana.task_management_api.notification.repository.NotificationRepository;
 import com.ratana.task_management_api.organization.service.DepartmentTelegramGroupService;
-import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -117,7 +116,7 @@ class NotificationServiceImplTest {
         UUID collaborator = UUID.randomUUID();
         TaskEvent event = new TaskEvent(TaskEventType.COMMENT_ADDED, taskId, "Write report", departmentId,
                 actorId, "Alice", assigneeId, creatorId, null, null, "update?", null, null, null, null,
-                List.of(collaborator, actorId));
+                List.of(collaborator, actorId), null);
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
@@ -222,7 +221,7 @@ class NotificationServiceImplTest {
         UUID second = UUID.randomUUID();
         TaskEvent event = new TaskEvent(TaskEventType.COLLABORATOR_ADDED, taskId, "Write report", departmentId,
                 actorId, "Alice", assigneeId, creatorId, null, null, null, null, null, null, null,
-                List.of(first, actorId, second));
+                List.of(first, actorId, second), null);
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
@@ -232,16 +231,16 @@ class NotificationServiceImplTest {
     }
 
     @Test
-    @DisplayName("Assignee blocks a task -> the creator and the assignee's manager are told, with the reason")
-    void blockedByAssignee_notifiesCreatorAndManager() {
-        UUID managerId = givenManagerOf(actorId);
+    @DisplayName("Assignee blocks a task -> only the creator is told, with the reason; not the assignee's manager")
+    void blockedByAssignee_notifiesCreatorOnly() {
         TaskEvent event = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
                 actorId, "Dara", actorId, creatorId, "IN_PROGRESS", "BLOCKED", "Waiting for the printer",
-                null, null, null, null, List.of());
+                null, null, null, null, List.of(), List.of(creatorId));
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
-        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, managerId);
+        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId);
+        verify(userRepository, never()).findById(any());   // nobody looks up the assignee's manager
         assertThat(sent.get(0).getTitle()).isEqualTo("Task Blocked");
         assertThat(sent.get(0).getMessage()).isEqualTo("🚫 Dara blocked \"Write report\": Waiting for the printer");
     }
@@ -250,7 +249,7 @@ class NotificationServiceImplTest {
     @DisplayName("Assignee simply starts a task -> nobody is told")
     void startedByAssignee_skipsNotification() {
         TaskEvent event = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
-                actorId, "Dara", actorId, creatorId, "TODO", "IN_PROGRESS", null, null, null, null, null, List.of());
+                actorId, "Dara", actorId, creatorId, "TODO", "IN_PROGRESS", null, null, null, null, null, List.of(), null);
 
         service.handleTaskEvent(event);
 
@@ -263,7 +262,7 @@ class NotificationServiceImplTest {
         UUID collaborator = UUID.randomUUID();
         TaskEvent event = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
                 actorId, "Alice", assigneeId, creatorId, "IN_PROGRESS", "CANCELLED", "Client dropped it",
-                null, null, null, null, List.of(collaborator));
+                null, null, null, null, List.of(collaborator), null);
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
@@ -276,7 +275,7 @@ class NotificationServiceImplTest {
     @DisplayName("Manager reopens a finished task -> the wording says reopened")
     void reopenedByManager_wording() {
         TaskEvent reopened = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
-                actorId, "Alice", assigneeId, creatorId, "DONE", "TODO", null, null, null, null, null, List.of());
+                actorId, "Alice", assigneeId, creatorId, "DONE", "TODO", null, null, null, null, null, List.of(), null);
         NotificationRequest sent = handleAndCaptureAll(reopened).get(0);
         assertThat(sent.getTitle()).isEqualTo("Task Reopened");
         assertThat(sent.getMessage()).isEqualTo("Alice reopened \"Write report\"");
@@ -286,23 +285,23 @@ class NotificationServiceImplTest {
     @DisplayName("Manager closes an approved task -> the wording says closed")
     void closedByManager_wording() {
         TaskEvent closed = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
-                actorId, "Alice", assigneeId, creatorId, "APPROVED", "DONE", null, null, null, null, null, List.of());
+                actorId, "Alice", assigneeId, creatorId, "APPROVED", "DONE", null, null, null, null, null, List.of(), null);
         NotificationRequest sent = handleAndCaptureAll(closed).get(0);
         assertThat(sent.getTitle()).isEqualTo("Task Closed");
         assertThat(sent.getMessage()).isEqualTo("Alice closed \"Write report\"");
     }
 
     @Test
-    @DisplayName("Assignee unblocks a task -> the creator and the assignee's manager are told")
-    void unblockedByAssignee_notifiesCreatorAndManager() {
-        UUID managerId = givenManagerOf(actorId);
+    @DisplayName("Assignee unblocks a task -> the creator and the reviewer they named are told")
+    void unblockedByAssignee_notifiesCreatorAndReviewer() {
+        UUID reviewerId = UUID.randomUUID();
         TaskEvent event = new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
                 actorId, "Dara", actorId, creatorId, "BLOCKED", "IN_PROGRESS", null,
-                null, null, null, null, List.of());
+                null, null, null, null, List.of(), List.of(creatorId, reviewerId));
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
-        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, managerId);
+        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, reviewerId);
         assertThat(sent.get(0).getTitle()).isEqualTo("Task Unblocked");
         assertThat(sent.get(0).getMessage())
                 .isEqualTo("✅ Dara unblocked \"Write report\" and is working on it again");
@@ -310,18 +309,18 @@ class NotificationServiceImplTest {
     }
 
     @Test
-    @DisplayName("Submitted -> the creator and the assignee's manager both review; Telegram group posted once")
-    void submitted_notifiesCreatorAndManager_groupOnce() {
-        UUID managerId = givenManagerOf(actorId);
+    @DisplayName("Submitted -> the creator and the reviewer they named review it; Telegram group posted once")
+    void submitted_notifiesCreatorAndReviewer_groupOnce() {
+        UUID reviewerId = UUID.randomUUID();
         when(departmentTelegramGroupService.resolveActive(departmentId))
                 .thenReturn(Optional.of(new DepartmentTelegramGroup()));
         TaskEvent event = new TaskEvent(TaskEventType.SUBMITTED, taskId, "Write report", departmentId,
                 actorId, "Dara", actorId, creatorId, "IN_PROGRESS", "IN_REVIEW", null,
-                UUID.randomUUID(), null, null, actorId, List.of());
+                UUID.randomUUID(), null, null, actorId, List.of(), List.of(creatorId, reviewerId));
 
         List<NotificationRequest> sent = handleAndCaptureAll(event);
 
-        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, managerId);
+        assertThat(sent).extracting(NotificationRequest::getRecipientId).containsExactly(creatorId, reviewerId);
         assertThat(sent).allMatch(request -> request.getType() == NotificationType.APPROVAL_REQUEST);
         assertThat(sent.get(0).getForcedChannels()).containsExactly(NotificationChannel.TELEGRAM_GROUP);
         assertThat(sent.get(1).getAllowedChannels()).doesNotContain(NotificationChannel.TELEGRAM_GROUP);
@@ -332,23 +331,13 @@ class NotificationServiceImplTest {
     void detailsChanged_notifiesPeopleOnTask() {
         TaskEvent event = new TaskEvent(TaskEventType.DETAILS_CHANGED, taskId, "Write report", departmentId,
                 actorId, "Alice", assigneeId, creatorId, null, null, "due date 20 Nov 2026 → 25 Nov 2026",
-                null, null, null, null, List.of());
+                null, null, null, null, List.of(), null);
 
         NotificationRequest sent = handleAndCapture(event);
 
         assertThat(sent.getRecipientId()).isEqualTo(assigneeId);
         assertThat(sent.getMessage())
                 .isEqualTo("📅 Alice changed \"Write report\": due date 20 Nov 2026 → 25 Nov 2026");
-    }
-
-    private UUID givenManagerOf(UUID userId) {
-        User manager = new User();
-        manager.setId(UUID.randomUUID());
-        User employee = new User();
-        employee.setId(userId);
-        employee.setManager(manager);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(employee));
-        return manager.getId();
     }
 
     private List<NotificationRequest> handleAndCaptureAll(TaskEvent event) {
@@ -363,7 +352,7 @@ class NotificationServiceImplTest {
     private TaskEvent reviewed(UUID submittedBy, String newStatus, List<UUID> collaborators) {
         return new TaskEvent(TaskEventType.REVIEWED, taskId, "Write report", departmentId,
                 actorId, "Alice", assigneeId, creatorId, "IN_REVIEW", newStatus, null,
-                UUID.randomUUID(), null, null, submittedBy, collaborators);
+                UUID.randomUUID(), null, null, submittedBy, collaborators, null);
     }
 
     private NotificationRequest handleAndCapture(TaskEvent event) {
@@ -377,16 +366,16 @@ class NotificationServiceImplTest {
 
     private TaskEvent assigned(UUID assignee) {
         return new TaskEvent(TaskEventType.ASSIGNED, taskId, "Write report", departmentId,
-                actorId, "Alice", assignee, creatorId, null, null, null, null, null, null, null, null);
+                actorId, "Alice", assignee, creatorId, null, null, null, null, null, null, null, null, null);
     }
 
     private TaskEvent comment(UUID assignee, UUID creator, String content) {
         return new TaskEvent(TaskEventType.COMMENT_ADDED, taskId, "Write report", departmentId,
-                actorId, "Alice", assignee, creator, null, null, content, null, null, null, null, null);
+                actorId, "Alice", assignee, creator, null, null, content, null, null, null, null, null, null);
     }
 
     private TaskEvent statusChanged(UUID assignee) {
         return new TaskEvent(TaskEventType.STATUS_CHANGED, taskId, "Write report", departmentId,
-                actorId, "Alice", assignee, creatorId, "IN_REVIEW", "APPROVED", null, null, null, null, null, null);
+                actorId, "Alice", assignee, creatorId, "IN_REVIEW", "APPROVED", null, null, null, null, null, null, null);
     }
 }

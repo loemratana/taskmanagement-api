@@ -25,9 +25,8 @@ public final class TaskPermissions {
     public static final String TASK_TRANSITION_ADVANCE_OWN = "tasks:transition:advance:own";
     public static final String TASK_TRANSITION_ADVANCE_ALL = "tasks:transition:advance:all";
 
-    public static final String TASK_TRANSITION_REVIEW_ALL = "tasks:transition:review:all";
-    public static final String TASK_TRANSITION_REVIEW_DEPARTMENT = "tasks:transition:review:department";
-    public static final String TASK_TRANSITION_REVIEW_TEAM = "tasks:transition:review:team";
+    // No review permissions: approving or rejecting work is decided by the task (Task#reportsTo), not
+    // by role. The old tasks:transition:review:* grants were removed in V34.
 
     public static final String TASK_TRANSITION_CLOSE_ALL = "tasks:transition:close:all";
     public static final String TASK_TRANSITION_CLOSE_DEPARTMENT = "tasks:transition:close:department";

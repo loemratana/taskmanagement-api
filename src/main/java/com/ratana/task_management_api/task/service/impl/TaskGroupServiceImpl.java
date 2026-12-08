@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -68,5 +69,22 @@ public class TaskGroupServiceImpl implements TaskGroupService {
             return TaskStatus.TODO;
         }
         return TaskStatus.IN_PROGRESS;
+    }
+
+    @Override
+    public List<Task> copyBriefToMembers(Task group) {
+        List<Task> updated = new ArrayList<>();
+        for (Task member : group.getSubtasks()) {
+            if (!member.isActive() || (member.getStatus() != null && member.getStatus().isTerminal())) {
+                continue;
+            }
+            member.setTitle(group.getTitle());
+            member.setDescription(group.getDescription());
+            member.setPriority(group.getPriority());
+            member.setDueDate(group.getDueDate());
+            updated.add(member);
+        }
+        log.debug("Group task {}: edit copied to {} unfinished member(s)", group.getId(), updated.size());
+        return updated;
     }
 }

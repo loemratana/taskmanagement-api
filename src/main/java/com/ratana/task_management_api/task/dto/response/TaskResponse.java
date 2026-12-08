@@ -41,6 +41,15 @@ public class TaskResponse {
 
     private UserRef assignedBy;
 
+    /** Reviews submitted work besides the creator; null when only the creator reviews. */
+    private UserRef reviewer;
+
+    /**
+     * Who submitted work and updates go to right now: the creator and the reviewer while their accounts
+     * are active, otherwise the department's manager. Empty when nobody can review it.
+     */
+    private List<UserRef> reportsTo;
+
     private UserRef assignee;
 
     /** Everyone on the task: the primary assignee plus collaborators from task_assignments, deduplicated. */

@@ -71,6 +71,9 @@ public class CreateTaskRequest {
      * new subtask adds that person to the group (e.g. someone who joined the department later).
      */
     private UUID parentTaskId;
+
+    /** Optional: someone besides the creator who may review submitted work. Not one of the assignees. */
+    private UUID reviewerId;
     @FutureOrPresent
     private LocalDate startDate;
     @FutureOrPresent

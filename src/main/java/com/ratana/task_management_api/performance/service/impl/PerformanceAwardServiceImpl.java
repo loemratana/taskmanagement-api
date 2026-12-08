@@ -32,8 +32,10 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.time.YearMonth;
 import java.time.format.TextStyle;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -172,10 +174,16 @@ public class PerformanceAwardServiceImpl implements PerformanceAwardService {
     @Override
     @Transactional(readOnly = true)
     public List<PerformanceAwardResponse> pending(UserPrincipal actor) {
-        if (actor.getDepartmentId() == null) {
+        // Your department's awards, and those of the departments you manage (you may not be a member).
+        Set<UUID> departmentIds = new LinkedHashSet<>();
+        if (actor.getDepartmentId() != null) {
+            departmentIds.add(actor.getDepartmentId());
+        }
+        departmentIds.addAll(departmentRepository.findActiveIdsByManagerId(actor.getId()));
+        if (departmentIds.isEmpty()) {
             return List.of();
         }
-        return awardRepository.findPending(actor.getDepartmentId(), actor.getId(),
+        return awardRepository.findPending(departmentIds, actor.getId(),
                         clock.instant().minus(PENDING_WINDOW), PageRequest.of(0, MAX_PENDING)).stream()
                 .map(award -> toResponse(award, actor.getId(), POPUP_TOP))
                 .toList();

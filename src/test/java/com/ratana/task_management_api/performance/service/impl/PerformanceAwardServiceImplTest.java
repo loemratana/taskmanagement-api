@@ -29,6 +29,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -164,7 +165,7 @@ class PerformanceAwardServiceImplTest {
         UserPrincipal actor = mock(UserPrincipal.class);
         when(actor.getId()).thenReturn(me);
         when(actor.getDepartmentId()).thenReturn(department.getId());
-        when(awardRepository.findPending(eq(department.getId()), eq(me), any(), any())).thenReturn(List.of(award));
+        when(awardRepository.findPending(eq(Set.of(department.getId())), eq(me), any(), any())).thenReturn(List.of(award));
 
         List<PerformanceAwardResponse> pending = service.pending(actor);
 
@@ -198,5 +199,22 @@ class PerformanceAwardServiceImplTest {
                 PerformancePeriod.YEARLY, 2026, null, LocalDate.of(2027, 1, 2));
         assertThat(year.from()).isEqualTo(LocalDate.of(2026, 1, 1));
         assertThat(year.to()).isEqualTo(LocalDate.of(2026, 12, 31));
+    }
+
+    @Test
+    @DisplayName("Pending: a manager who isn't a member of the department they manage still gets its award")
+    void pending_departmentManagerOutsideTheDepartment() {
+        UUID manager = UUID.randomUUID();
+        UUID otherDepartment = UUID.randomUUID();
+        UserPrincipal actor = mock(UserPrincipal.class);
+        when(actor.getId()).thenReturn(manager);
+        when(actor.getDepartmentId()).thenReturn(otherDepartment);
+        when(departmentRepository.findActiveIdsByManagerId(manager)).thenReturn(List.of(department.getId()));
+        PerformanceAward award = PerformanceAward.builder().id(UUID.randomUUID()).departmentId(department.getId())
+                .departmentName("IT").period(PerformancePeriod.MONTHLY).periodYear(2026).periodNumber(11).build();
+        when(awardRepository.findPending(eq(Set.of(otherDepartment, department.getId())), eq(manager), any(), any()))
+                .thenReturn(List.of(award));
+
+        assertThat(service.pending(actor)).hasSize(1);
     }
 }

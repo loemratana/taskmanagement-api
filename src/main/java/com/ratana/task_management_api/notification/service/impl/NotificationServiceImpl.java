@@ -287,7 +287,7 @@ public class NotificationServiceImpl implements NotificationService {
     /**
      * Someone else moved the task: everyone on it is told, in words ("Sok cancelled …", "… reopened …").
      * The assignee moved it: only blocking and unblocking matter to others, so the task's creator and
-     * the assignee's manager are told then, with the reason.
+     * its reviewer are told then, with the reason.
      */
     private List<NotificationRequest> statusChanged(TaskEvent event) {
         boolean byAssignee = event.actorId().equals(event.assigneeId())
@@ -395,31 +395,14 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Who oversees the task: its creator and the primary assignee's direct manager (the person who
-     * reviews a team member's work), minus whoever acted and the assignee themselves.
+     * Who the assignee reports to on this task (Task#reportsTo): its creator and the reviewer they named,
+     * or the department manager once neither account is active. Never the assignee's own manager.
      */
     private Set<UUID> watchersOf(TaskEvent event) {
-        Set<UUID> watchers = new LinkedHashSet<>();
-        if (event.creatorId() != null) {
-            watchers.add(event.creatorId());
-        }
-        UUID managerId = managerOf(event.assigneeId());
-        if (managerId != null) {
-            watchers.add(managerId);
-        }
+        Set<UUID> watchers = new LinkedHashSet<>(event.reportsToIds());
         watchers.remove(event.actorId());
         watchers.remove(event.assigneeId());
         return watchers;
-    }
-
-    private UUID managerOf(UUID userId) {
-        if (userId == null) {
-            return null;
-        }
-        return userRepository.findById(userId)
-                .map(User::getManager)
-                .map(User::getId)
-                .orElse(null);
     }
 
     /** "IN_PROGRESS" → "In progress". */
@@ -432,7 +415,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Notifies everyone who can review it — the task's creator and the assignee's direct manager — and
+     * Notifies everyone who can review it — the task's creator and the reviewer they named — and
      * broadcasts the submission, with its images and files, to the department Telegram group when one is
      * active (once, on the first reviewer's notification). With no reviewer to notify, only the group is
      * told. A late submission says so in the title and message, and carries late/lateReason in metadata.

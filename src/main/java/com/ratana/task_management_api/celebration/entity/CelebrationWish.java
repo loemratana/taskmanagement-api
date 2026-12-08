@@ -1,6 +1,5 @@
 package com.ratana.task_management_api.celebration.entity;
 
-import com.ratana.task_management_api.celebration.enums.CelebrationGift;
 import com.ratana.task_management_api.celebration.enums.CelebrationOccasion;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,7 +18,7 @@ import lombok.Setter;
 import java.time.Instant;
 import java.util.UUID;
 
-/** One teammate's wish (and gift) for someone's birthday or top-performer place. */
+/** One teammate's wish (a message, with an optional emoji or sticker) for someone's birthday or top-performer place. */
 @Entity
 @Table(name = "celebration_wishes")
 @Getter
@@ -47,12 +46,16 @@ public class CelebrationWish {
     @Column(name = "sender_id", nullable = false)
     private UUID senderId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private CelebrationGift gift;
-
-    @Column(length = 300)
+    @Column(nullable = false, length = 300)
     private String message;
+
+    /** One emoji picked in the app; null for none. */
+    @Column(length = 32)
+    private String reaction;
+
+    /** Key of an animated sticker bundled in the app, e.g. "confetti-burst"; null for none. */
+    @Column(length = 40)
+    private String sticker;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

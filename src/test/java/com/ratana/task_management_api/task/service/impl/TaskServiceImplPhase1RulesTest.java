@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.task.service.impl;
 
+import com.ratana.task_management_api.task.service.TaskReviewerService;
 import com.ratana.task_management_api.task.service.TaskAuditService;
 import com.ratana.task_management_api.task.service.TaskAuthorizationService;
 import com.ratana.task_management_api.task.service.TaskGroupService;
@@ -58,6 +59,7 @@ class TaskServiceImplPhase1RulesTest {
     @Mock private TaskSubmissionRepository taskSubmissionRepository;
     @Mock private TaskAuditService taskAuditService;
     @Mock private TaskGroupService taskGroupService;
+    @Mock private TaskReviewerService taskReviewerService;
     @InjectMocks private TaskServiceImpl taskService;
 
     private MockedStatic<SecurityUtils> securityUtils;

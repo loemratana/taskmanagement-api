@@ -2,6 +2,7 @@ package com.ratana.task_management_api.task.service;
 
 import com.ratana.task_management_api.task.entity.Task;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -22,4 +23,7 @@ public interface TaskGroupService {
     void onMemberChanged(Task member, UUID actorId);
 
     void sync(Task group, UUID actorId);
+
+    /** Editing a group task edits the brief every unfinished member is working from; returns those members. */
+    List<Task> copyBriefToMembers(Task group);
 }

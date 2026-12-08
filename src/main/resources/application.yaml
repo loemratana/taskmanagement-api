@@ -74,10 +74,10 @@ app:
     secret: ${JWT_SECRET}
     # Short-lived access token: revoking sessions (logout-all, password change) only stops
     # refreshes, so this is how long an already signed-in device keeps working. Default 15 min.
-    access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION:900000}
+    access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION:604800000}
     # Refresh token rotates on every use, so active users stay signed in; idle for longer
     # than this and they sign in again. Default 7 days.
-    refresh-token-expiration-ms: ${JWT_EXPIRE:604800000}
+    refresh-token-expiration-ms: ${JWT_EXPIRE:2592000000}
   notification:
     email:
       enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
@@ -132,6 +132,10 @@ app:
       # Monthly: the 1st, for last month. Yearly: 2 January (1 January is a public holiday), for last year.
       monthly-cron: ${PERFORMANCE_AWARD_MONTHLY_CRON:0 0 9 1 * *}
       yearly-cron: ${PERFORMANCE_AWARD_YEARLY_CRON:0 0 9 2 1 *}
+  celebrations:
+    # Morning birthday notification to the person and everyone who sees their birthday, in the
+    # reminder timezone below (sec min hour day month weekday). "-" turns it off.
+    birthday-cron: ${CELEBRATION_BIRTHDAY_CRON:0 0 8 * * *}
   reminder:
     check-interval-ms: ${TASK_REMINDER_CHECK_INTERVAL_MS:60000}
     window-minutes: ${TASK_REMINDER_WINDOW_MINUTES:5}

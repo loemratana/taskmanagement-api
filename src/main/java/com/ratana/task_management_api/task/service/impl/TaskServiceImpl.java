@@ -5,6 +5,7 @@ import com.ratana.task_management_api.task.service.TaskAuditService;
 import com.ratana.task_management_api.task.service.TaskAuthorizationService;
 import com.ratana.task_management_api.task.service.TaskGroupService;
 import com.ratana.task_management_api.task.service.TaskKpiService;
+import com.ratana.task_management_api.task.service.TaskReviewerService;
 import com.ratana.task_management_api.task.service.TaskService;
 import com.ratana.task_management_api.task.workflow.TaskWorkflowService;
 
@@ -85,6 +86,7 @@ public class TaskServiceImpl implements TaskService {
     private final TaskGroupService taskGroupService;
     private final TaskKpiService taskKpiService;
     private final BusinessClock businessClock;
+    private final TaskReviewerService taskReviewerService;
 
     @Override
     @Transactional
@@ -99,9 +101,13 @@ public class TaskServiceImpl implements TaskService {
         task.setDepartment(loadDepartment(request.getDepartmentId()));
 
         if (!audience.multiple()) {
+            task.setReviewer(taskReviewerService.resolveForNewTask(request.getReviewerId(), creator,
+                    audience.assigneeId() == null ? List.of() : List.of(audience.assigneeId())));
             return createSingleTask(task, request.getParentTaskId(), audience.assigneeId(), creator, actor);
         }
         List<User> people = resolvePeople(task, request, audience.memberIds(), creator, actor);
+        task.setReviewer(taskReviewerService.resolveForNewTask(request.getReviewerId(), creator,
+                people.stream().map(User::getId).toList()));
         return request.getAssignmentMode() == AssignmentMode.SHARED
                 ? createSharedTask(task, request, people, creator)
                 : createGroupTask(task, request, people, creator);
@@ -297,6 +303,7 @@ public class TaskServiceImpl implements TaskService {
             subtask.setParentTask(savedGroup);
             subtask.setAssignee(member);
             subtask.setAssignedBy(creator);
+            subtask.setReviewer(savedGroup.getReviewer());
             created.add(taskRepository.save(subtask));
         }
         savedGroup.getSubtasks().addAll(created);
@@ -429,7 +436,7 @@ public class TaskServiceImpl implements TaskService {
         Task saved = taskRepository.save(task);
         log.info("Task {} updated by {}", taskId, actor.getId());
         // A group task's people are on its member subtasks, so they're the ones told about the change.
-        List<Task> told = saved.isGroupTask() ? propagateToMembers(saved) : List.of(saved);
+        List<Task> told = saved.isGroupTask() ? taskGroupService.copyBriefToMembers(saved) : List.of(saved);
         if (!after.isEmpty()) {
             taskAuditService.record(saved, actor.getId(), TaskAuditAction.TASK_UPDATED, before, after, null);
         }
@@ -663,23 +670,6 @@ public class TaskServiceImpl implements TaskService {
 
     private void publishAssigned(Task saved, UUID assignedById, String assignedByName) {
         eventPublisher.publishEvent(TaskEvent.assigned(saved, assignedById, assignedByName));
-    }
-
-    /** Editing a group task edits the brief every unfinished member is working from; returns those members. */
-    private List<Task> propagateToMembers(Task group) {
-        List<Task> updated = new ArrayList<>();
-        for (Task member : group.getSubtasks()) {
-            if (!member.isActive() || isTerminal(member)) {
-                continue;
-            }
-            member.setTitle(group.getTitle());
-            member.setDescription(group.getDescription());
-            member.setPriority(group.getPriority());
-            member.setDueDate(group.getDueDate());
-            updated.add(member);
-        }
-        log.debug("Group task {}: edit copied to {} unfinished member(s)", group.getId(), updated.size());
-        return updated;
     }
 
     /** Full name for notification text; the principal's username is an email address. */

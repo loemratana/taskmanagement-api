@@ -74,6 +74,8 @@ public class TaskMapper {
                 .assignedBy(
                         mapUser(task.getAssignedBy())
                 )
+                .reviewer(mapUser(task.getReviewer()))
+                .reportsTo(task.reportsTo().stream().map(this::mapUser).toList())
                 .assignee(
                         mapUser(task.getAssignee())
                 )

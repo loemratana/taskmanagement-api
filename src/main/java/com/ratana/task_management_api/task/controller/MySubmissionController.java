@@ -43,9 +43,9 @@ public class MySubmissionController {
 
     @GetMapping(value = "/pending-review", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "List submissions waiting for my review",
-            description = "PENDING submissions the current user can review: every department with "
-                    + "tasks:transition:review:all, own department with tasks:transition:review:department. "
-                    + "Oldest first.")
+            description = "PENDING submissions on active tasks the current user created or was named "
+                    + "reviewer of (work is reported to the task's creator, not a department manager), "
+                    + "except their own. Empty for anyone else. Oldest first.")
     public ResponseEntity<ApiResponse<PageResponse<TaskSubmissionResponse>>> listPendingReview(
             @ParameterObject @PageableDefault(size = 20, sort = "submittedAt", direction = Sort.Direction.ASC)
             Pageable pageable,
