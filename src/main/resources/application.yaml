@@ -66,9 +66,9 @@ app:
   observability:
     # Requests at least this slow are logged with their SQL statement count (SlowRequestLoggingFilter).
     slow-request-ms: ${SLOW_REQUEST_MS:200}
-  client-base-url: ${CLIENT_BASE_URL:http://localhost:5173}
+  client-base-url: ${CLIENT_BASE_URL:http://170.70.8.50:8083}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://170.70.8.50:8083}
   jwt:
     # Required — generate per environment, e.g.: openssl rand -base64 48
     secret: ${JWT_SECRET}
