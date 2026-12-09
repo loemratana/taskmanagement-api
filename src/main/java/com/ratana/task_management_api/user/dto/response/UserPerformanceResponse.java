@@ -14,16 +14,21 @@ import java.util.UUID;
 @Builder
 public record UserPerformanceResponse(
         UserInfo user,
-        /* Inclusive range on task creation date; null bounds mean "unbounded". */
+        /*
+         * Inclusive date range; null bounds mean "unbounded". The score, stars and rating use the
+         * leaderboard's rule for which tasks count in a period; every other section uses the creation date.
+         */
         LocalDate from,
         LocalDate to,
         TaskSummary tasks,
         Rates rates,
         Effort effort,
         SubmissionStats submissions,
-        /* 0-100: 40% completion rate, 30% on-time rate, 30% first-pass approval rate. */
+        /* 0-100, the same score the department leaderboard shows for this period; 0 when nothing counted. */
         double performanceScore,
-        /* EXCELLENT (>=85), GOOD (>=70), AVERAGE (>=50), NEEDS_IMPROVEMENT, or NO_DATA when there are no tasks. */
+        /* 1-5 in half steps, as on the leaderboard; null when not rated. */
+        Double stars,
+        /* From the stars: EXCELLENT (4.5-5), GOOD (4), AVERAGE (3-3.5), NEEDS_IMPROVEMENT, or NO_DATA when not rated. */
         String rating,
         List<StatusCount> statusBreakdown,
         List<PriorityStats> priorityBreakdown,

@@ -14,9 +14,9 @@ import java.util.List;
  * Pure scoring rules, no database access. One person's tasks in a period become five 0-100
  * components, a weighted raw score, a fairness-adjusted score and a star rating.
  *
- * <p>Each task counts once: in the period its work was first delivered (first submission, or
- * completion for tasks finished without one), or, if never delivered, in the period its due date
- * passed. Cancelled tasks and tasks not yet due never count.
+ * <p>Each task counts in exactly one period, decided by {@link #countingDate}: work delivered on time
+ * counts when it was delivered; work delivered late, or not at all, counts when it was due. Cancelled
+ * tasks, and tasks neither delivered nor past their due date, never count.
  */
 @Component
 @RequiredArgsConstructor
@@ -37,6 +37,11 @@ public class PerformanceScoreCalculator {
         public boolean completed() {
             return TaskStatus.COMPLETED.contains(status);
         }
+
+        /** Submitted and waiting on the reviewer, so whether it will be completed is not known yet. */
+        public boolean awaitingReview() {
+            return status == TaskStatus.IN_REVIEW;
+        }
     }
 
     /** Component scores are 0-100 and null when there is nothing to measure them on. */
@@ -45,15 +50,43 @@ public class PerformanceScoreCalculator {
                               Double overdueScore, Double speed, Double raw) {
     }
 
+    /**
+     * The score people see: the raw score adjusted for few tasks, with a rank and stars once enough tasks
+     * count. {@code score} is null when nothing could be measured; {@code stars} is null when not rated.
+     */
+    public record Rating(Double score, boolean rated, Double stars) {
+    }
+
     /** Whether a task belongs to the period [from, to]. */
     public boolean countsIn(TaskFacts task, LocalDate from, LocalDate to, LocalDate today) {
         if (task.status() == TaskStatus.CANCELLED) {
             return false;
         }
-        if (task.deliveredDate() != null) {
-            return within(task.deliveredDate(), from, to);
+        LocalDate date = countingDate(task, today);
+        return date != null && within(date, from, to);
+    }
+
+    /**
+     * The date that puts a task in a period:
+     * <ul>
+     *   <li>delivered on time (or with no due date): the delivery date;</li>
+     *   <li>delivered late, or overdue and not delivered: the due date;</li>
+     *   <li>not delivered and not yet overdue: null, it doesn't count yet.</li>
+     * </ul>
+     * A late task therefore stays in the month it was due, before and after it is delivered, and never
+     * counts in two months.
+     */
+    static LocalDate countingDate(TaskFacts task, LocalDate today) {
+        LocalDate delivered = task.deliveredDate();
+        LocalDate due = task.dueDate();
+        boolean deliveredOnTime = delivered != null && (due == null || !delivered.isAfter(due));
+        if (deliveredOnTime) {
+            return delivered;
         }
-        return task.dueDate() != null && task.dueDate().isBefore(today) && within(task.dueDate(), from, to);
+        if (due != null && due.isBefore(today)) {
+            return due;
+        }
+        return null;
     }
 
     public MemberScore score(List<TaskFacts> tasks, LocalDate today) {
@@ -79,6 +112,8 @@ public class PerformanceScoreCalculator {
      */
     private final class Tally {
         private double totalWeight;
+        /** Tasks whose outcome is known: everything except work waiting on a reviewer. */
+        private double decidedWeight;
         private double completedWeight;
         private double overdueWeight;
         private double deliveredWeight;
@@ -95,6 +130,9 @@ public class PerformanceScoreCalculator {
         void add(TaskFacts task, LocalDate today) {
             double weight = properties.priorityWeight(task.priority());
             totalWeight += weight;
+            if (!task.awaitingReview()) {
+                decidedWeight += weight;
+            }
             rejections += task.rejections();
             if (task.completed()) {
                 completedWeight += weight;
@@ -136,8 +174,9 @@ public class PerformanceScoreCalculator {
             return deliveredWeight > 0 ? qualityPoints / deliveredWeight : null;
         }
 
+        /** Work waiting on a reviewer is left out: a slow review must not lower the assignee's score. */
         Double completionRate() {
-            return totalWeight > 0 ? 100 * completedWeight / totalWeight : null;
+            return decidedWeight > 0 ? 100 * completedWeight / decidedWeight : null;
         }
 
         Double overdueScore() {
@@ -181,6 +220,13 @@ public class PerformanceScoreCalculator {
         }
         double k = properties.fairnessTasks();
         return round((tasksCounted * raw + k * properties.fairnessBaseline()) / (tasksCounted + k));
+    }
+
+    /** The adjusted score, whether it is rated, and its stars. */
+    public Rating rate(MemberScore memberScore) {
+        Double score = adjust(memberScore.raw(), memberScore.tasksCounted());
+        boolean rated = score != null && isRated(memberScore.tasksCounted());
+        return new Rating(score, rated, rated ? stars(score) : null);
     }
 
     public boolean isRated(int tasksCounted) {

@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.performance.service.impl;
 
+import com.ratana.task_management_api.performance.service.PerformanceFactsLoader;
 import com.ratana.task_management_api.performance.service.PerformanceLeaderboardService;
 import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator;
 import com.ratana.task_management_api.performance.service.PerformanceScoreCalculatorTest;
@@ -58,8 +59,11 @@ class PerformanceLeaderboardServiceImplTest {
     void setUp() {
         PerformanceProperties properties = PerformanceScoreCalculatorTest.defaults(0);
         Clock clock = Clock.fixed(TODAY.atTime(12, 0).atZone(ZONE).toInstant(), ZONE);
-        service = new PerformanceLeaderboardServiceImpl(departmentRepository, userRepository, taskRepository,
-                submissionRepository, new PerformanceScoreCalculator(properties), properties, clock);
+        PerformanceScoreCalculator calculator = new PerformanceScoreCalculator(properties);
+        PerformanceFactsLoader factsLoader =
+                new PerformanceFactsLoader(taskRepository, submissionRepository, calculator, properties);
+        service = new PerformanceLeaderboardServiceImpl(departmentRepository, userRepository, factsLoader,
+                calculator, properties, clock);
 
         Department department = new Department();
         department.setId(departmentId);

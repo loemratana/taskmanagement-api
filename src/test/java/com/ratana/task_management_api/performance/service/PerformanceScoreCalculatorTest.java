@@ -60,13 +60,13 @@ public class PerformanceScoreCalculatorTest {
         MemberScore sc = calculator.score(c, TODAY);
 
         assertThat(sa.raw()).isCloseTo(96.3, within(0.1));
-        assertThat(sb.raw()).isCloseTo(88.8, within(0.1));
+        assertThat(sb.raw()).isCloseTo(89.7, within(0.1));
         assertThat(sc.raw()).isCloseTo(78.2, within(0.1));
 
         Double fa = calculator.adjust(sa.raw(), sa.tasksCounted());
         Double fb = calculator.adjust(sb.raw(), sb.tasksCounted());
         Double fc = calculator.adjust(sc.raw(), sc.tasksCounted());
-        assertThat(fb).isEqualTo(85.0);
+        assertThat(fb).isEqualTo(85.8);
         assertThat(fa).isEqualTo(79.9);
         assertThat(fc).isEqualTo(75.4);
         assertThat(calculator.stars(fb)).isEqualTo(4.5);
@@ -75,7 +75,8 @@ public class PerformanceScoreCalculatorTest {
         assertThat(sb.overdue()).isEqualTo(1);
         assertThat(sb.rejections()).isEqualTo(3);
         assertThat(sb.late()).isEqualTo(2);
-        assertThat(sb.completionRate()).isEqualTo(90.0);
+        // 18 of 19: the task waiting for review is left out.
+        assertThat(sb.completionRate()).isEqualTo(94.7);
     }
 
     @Test
@@ -128,6 +129,65 @@ public class PerformanceScoreCalculatorTest {
         assertThat(calculator.countsIn(task(TaskStatus.TODO, null, 0), novFrom, novTo, TODAY)).isTrue();
         assertThat(calculator.countsIn(task(TaskStatus.TODO, null, 0), novFrom, novTo, LocalDate.of(2026, 11, 10)))
                 .isFalse();
+    }
+
+    @Test
+    @DisplayName("Work waiting for review is left out of the completion rate")
+    void inReview_notCountedAgainstCompletion() {
+        TaskFacts done = task(TaskStatus.DONE, EARLY, 0);
+        TaskFacts waitingForReview = task(TaskStatus.IN_REVIEW, EARLY, 0);
+
+        assertThat(calculator.score(List.of(done, waitingForReview), TODAY).completionRate()).isEqualTo(100.0);
+        assertThat(calculator.score(List.of(waitingForReview), TODAY).completionRate()).isNull();
+        // Still delivered work: it counts toward punctuality.
+        assertThat(calculator.score(List.of(waitingForReview), TODAY).onTimeRate()).isEqualTo(100.0);
+    }
+
+    @Test
+    @DisplayName("A late task counts in the month it was due, before and after it is delivered")
+    void lateTask_staysInItsDueMonth() {
+        LocalDate dec3 = LocalDate.of(2026, 12, 3);
+        TaskFacts stillOpen = task(TaskStatus.IN_PROGRESS, null, 0);
+        TaskFacts deliveredLate = task(TaskStatus.DONE, dec3, 0);
+
+        // 1 December, before delivery: overdue in November.
+        assertThat(countsInNovember(stillOpen, LocalDate.of(2026, 12, 1))).isTrue();
+        // After delivery on 3 December: still November, and not December.
+        assertThat(countsInNovember(deliveredLate, LocalDate.of(2026, 12, 10))).isTrue();
+        assertThat(calculator.countsIn(deliveredLate, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31),
+                LocalDate.of(2026, 12, 10))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Work delivered on time counts in the month it was delivered, even when due later")
+    void onTimeTask_countsWhenDelivered() {
+        TaskFacts earlyForDecember = new TaskFacts(Priority.MEDIUM, TaskStatus.DONE, CREATED, null,
+                LocalDate.of(2026, 12, 15), EARLY, false, 0);
+        TaskFacts noDueDate = new TaskFacts(Priority.MEDIUM, TaskStatus.DONE, CREATED, null, null, EARLY, false, 0);
+        TaskFacts notDueYet = new TaskFacts(Priority.MEDIUM, TaskStatus.TODO, CREATED, null,
+                LocalDate.of(2026, 12, 15), null, false, 0);
+
+        assertThat(countsInNovember(earlyForDecember, TODAY)).isTrue();
+        assertThat(countsInNovember(noDueDate, TODAY)).isTrue();
+        assertThat(PerformanceScoreCalculator.countingDate(notDueYet, TODAY)).isNull();
+    }
+
+    @Test
+    @DisplayName("rate: adjusted score, with stars only when enough tasks count")
+    void rate_scoreAndStars() {
+        PerformanceScoreCalculator.Rating rated = calculator.rate(calculator.score(times(3, task(TaskStatus.DONE, DUE, 0)), TODAY));
+        // raw 95 (speed 50 on the due date), adjusted (3 * 95 + 5 * 70) / 8
+        assertThat(rated.score()).isEqualTo(79.4);
+        assertThat(rated.rated()).isTrue();
+        assertThat(rated.stars()).isEqualTo(4.0);
+
+        PerformanceScoreCalculator.Rating tooFew = calculator.rate(calculator.score(List.of(task(TaskStatus.DONE, DUE, 0)), TODAY));
+        assertThat(tooFew.rated()).isFalse();
+        assertThat(tooFew.stars()).isNull();
+    }
+
+    private boolean countsInNovember(TaskFacts task, LocalDate today) {
+        return calculator.countsIn(task, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), today);
     }
 
     @Test

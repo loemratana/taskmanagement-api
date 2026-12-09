@@ -1,5 +1,9 @@
 package com.ratana.task_management_api.user.service.impl;
 
+import com.ratana.task_management_api.performance.config.PerformanceProperties;
+import com.ratana.task_management_api.performance.service.PerformanceFactsLoader;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculatorTest;
 import com.ratana.task_management_api.user.service.UserPerformanceService;
 import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.time.BusinessClock;
@@ -25,6 +29,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,7 +52,12 @@ class UserPerformanceServiceImplTest {
     @BeforeEach
     void setUp() {
         BusinessClock clock = BusinessClock.fixed(TODAY.atTime(10, 0).atZone(ZONE).toInstant(), ZONE);
-        service = new UserPerformanceServiceImpl(userRepository, taskRepository, taskSubmissionRepository, clock);
+        PerformanceProperties properties = PerformanceScoreCalculatorTest.defaults(0);
+        PerformanceScoreCalculator calculator = new PerformanceScoreCalculator(properties);
+        PerformanceFactsLoader factsLoader =
+                new PerformanceFactsLoader(taskRepository, taskSubmissionRepository, calculator, properties);
+        service = new UserPerformanceServiceImpl(userRepository, taskRepository, taskSubmissionRepository,
+                factsLoader, calculator, clock);
         user.setId(UUID.nameUUIDFromBytes("dara".getBytes()));
         user.setFullName("Dara");
     }
@@ -107,8 +117,6 @@ class UserPerformanceServiceImplTest {
         assertThat(response.submissions().total()).isEqualTo(4);
         // first pass is per task with a submission: approved in round 1 on 1 of 3
         assertThat(response.submissions().firstPassApprovalRate()).isEqualTo(33.3);
-        // 33.3 * 0.4 + 50 * 0.3 + 33.3 * 0.3
-        assertThat(response.performanceScore()).isEqualTo(38.3);
 
         assertThat(response.upcomingDeadlines()).extracting(UserPerformanceResponse.TaskBrief::title)
                 .containsExactly("Upcoming");
@@ -127,6 +135,33 @@ class UserPerformanceServiceImplTest {
 
         assertThat(response.tasks().total()).isZero();
         assertThat(response.performanceScore()).isZero();
+        assertThat(response.stars()).isNull();
+        assertThat(response.rating()).isEqualTo("NO_DATA");
+    }
+
+    @Test
+    @DisplayName("Score, stars and rating are the leaderboard's: same tasks, same formula")
+    void performance_scoreMatchesLeaderboard() {
+        LocalDate due = TODAY.minusDays(5);
+        List<Task> delivered = List.of(
+                assignedToUser(task("A", TaskStatus.DONE, Priority.MEDIUM, TODAY.minusDays(19), due, due)),
+                assignedToUser(task("B", TaskStatus.DONE, Priority.MEDIUM, TODAY.minusDays(19), due, due)),
+                assignedToUser(task("C", TaskStatus.DONE, Priority.MEDIUM, TODAY.minusDays(19), due, due)));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(taskRepository.findActiveByParticipant(user.getId())).thenReturn(delivered);
+        when(taskRepository.findActiveForPerformance(Set.of(user.getId()))).thenReturn(delivered);
+
+        UserPerformanceResponse response = service.getPerformance(user.getId(), TODAY.minusDays(30), TODAY);
+
+        // Delivered on the due date: speed 50, everything else 100, so raw 95; adjusted (3 * 95 + 5 * 70) / 8.
+        assertThat(response.performanceScore()).isEqualTo(79.4);
+        assertThat(response.stars()).isEqualTo(4.0);
+        assertThat(response.rating()).isEqualTo("GOOD");
+    }
+
+    private Task assignedToUser(Task task) {
+        task.setAssignee(user);
+        return task;
     }
 
     @Test

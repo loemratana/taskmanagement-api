@@ -1,7 +1,9 @@
 package com.ratana.task_management_api.performance.service.impl;
 
 import com.ratana.task_management_api.performance.service.PerformanceLeaderboardService;
+import com.ratana.task_management_api.performance.service.PerformanceFactsLoader;
 import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator.Rating;
 import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
@@ -13,12 +15,6 @@ import com.ratana.task_management_api.performance.dto.PerformanceLeaderboardResp
 import com.ratana.task_management_api.performance.enums.PerformancePeriod;
 import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator.MemberScore;
 import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator.TaskFacts;
-import com.ratana.task_management_api.task.entity.Task;
-import com.ratana.task_management_api.task.entity.TaskAssignment;
-import com.ratana.task_management_api.task.entity.TaskSubmission;
-import com.ratana.task_management_api.task.enums.SubmissionStatus;
-import com.ratana.task_management_api.task.repository.TaskRepository;
-import com.ratana.task_management_api.task.repository.TaskSubmissionRepository;
 import com.ratana.task_management_api.user.entity.User;
 import com.ratana.task_management_api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,13 +23,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -48,8 +42,7 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
 
     private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
-    private final TaskRepository taskRepository;
-    private final TaskSubmissionRepository submissionRepository;
+    private final PerformanceFactsLoader factsLoader;
     private final PerformanceScoreCalculator calculator;
     private final PerformanceProperties properties;
     private final Clock clock;
@@ -92,7 +85,8 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
         List<User> members = userRepository.findByDepartmentId(deptId).stream()
                 .filter(User::isAccountEnabled)
                 .toList();
-        Map<UUID, List<TaskFacts>> factsByMember = loadFacts(members, period, today);
+        Set<UUID> memberIds = members.stream().map(User::getId).collect(Collectors.toSet());
+        Map<UUID, List<TaskFacts>> factsByMember = factsLoader.factsByPerson(memberIds, period.from(), period.to(), today);
 
         Map<UUID, MemberScore> scores = new HashMap<>();
         for (User member : members) {
@@ -145,76 +139,19 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
         return new Period(periodType, yearMonth.atDay(1), yearMonth.atEndOfMonth());
     }
 
-    /** Each member's tasks that count in the period. */
-    private Map<UUID, List<TaskFacts>> loadFacts(List<User> members, Period period, LocalDate today) {
-        if (members.isEmpty()) {
-            return Map.of();
-        }
-        Set<UUID> memberIds = members.stream().map(User::getId).collect(Collectors.toSet());
-        List<Task> tasks = taskRepository.findActiveForPerformance(memberIds);
-        if (tasks.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, List<TaskSubmission>> submissionsByTask = submissionRepository
-                .findByTaskIds(tasks.stream().map(Task::getId).toList()).stream()
-                .collect(Collectors.groupingBy(submission -> submission.getTask().getId()));
-
-        Map<UUID, List<TaskFacts>> factsByMember = new HashMap<>();
-        for (Task task : tasks) {
-            TaskFacts facts = toFacts(task, submissionsByTask.getOrDefault(task.getId(), List.of()));
-            if (!calculator.countsIn(facts, period.from(), period.to(), today)) {
-                continue;
-            }
-            for (UUID participant : participants(task)) {
-                if (memberIds.contains(participant)) {
-                    factsByMember.computeIfAbsent(participant, id -> new ArrayList<>()).add(facts);
-                }
-            }
-        }
-        return factsByMember;
-    }
-
-    private Set<UUID> participants(Task task) {
-        Set<UUID> ids = new LinkedHashSet<>();
-        if (task.getAssignee() != null) {
-            ids.add(task.getAssignee().getId());
-        }
-        if (properties.countCollaborators() && task.getAssignments() != null) {
-            for (TaskAssignment assignment : task.getAssignments()) {
-                if (assignment.getUser() != null) {
-                    ids.add(assignment.getUser().getId());
-                }
-            }
-        }
-        return ids;
-    }
-
-    private TaskFacts toFacts(Task task, List<TaskSubmission> submissions) {
-        TaskSubmission first = submissions.stream()
-                .filter(submission -> submission.getSubmittedAt() != null)
-                .min(Comparator.comparing(TaskSubmission::getSubmittedAt))
-                .orElse(null);
-        int rejections = (int) submissions.stream()
-                .filter(submission -> submission.getStatus() == SubmissionStatus.REJECTED)
-                .count();
-        // Tasks finished without any submission (older data, admin overrides) are delivered when completed.
-        LocalDate delivered = first != null ? date(first.getSubmittedAt()) : date(task.getCompletedAt());
-        boolean lateWithReason = first != null && first.isLate() && first.getLateReason() != null;
-        return new TaskFacts(task.getPriority(), task.getStatus(), date(task.getCreatedAt()), task.getStartDate(),
-                task.getDueDate(), delivered, lateWithReason, rejections);
-    }
-
     private List<Entry> rank(List<User> members, Map<UUID, MemberScore> scores) {
-        record Row(User user, MemberScore score, Double adjusted, boolean rated) {
+        record Row(User user, MemberScore score, Rating rating) {
+            boolean rated() {
+                return rating.rated();
+            }
         }
         List<Row> rows = members.stream()
                 .map(user -> {
                     MemberScore score = scores.get(user.getId());
-                    Double adjusted = calculator.adjust(score.raw(), score.tasksCounted());
-                    return new Row(user, score, adjusted, adjusted != null && calculator.isRated(score.tasksCounted()));
+                    return new Row(user, score, calculator.rate(score));
                 })
                 .sorted(Comparator.comparing(Row::rated).reversed()
-                        .thenComparing(row -> row.rated() ? -row.adjusted() : 0.0)
+                        .thenComparing(row -> row.rated() ? -row.rating().score() : 0.0)
                         .thenComparing(row -> -row.score().weightedCompleted())
                         .thenComparing(row -> row.score().onTimeRate() != null ? -row.score().onTimeRate() : 0.0)
                         .thenComparing(row -> row.user().getFullName(), Comparator.nullsLast(String::compareToIgnoreCase)))
@@ -232,8 +169,8 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
                     .avatarUrl(user.getAvatarUrl())
                     .positionName(user.getPosition() != null ? user.getPosition().getName() : null)
                     .rated(row.rated())
-                    .score(row.adjusted())
-                    .stars(row.rated() ? calculator.stars(row.adjusted()) : null)
+                    .score(row.rating().score())
+                    .stars(row.rating().stars())
                     .rawScore(PerformanceScoreCalculator.round(score.raw()))
                     .counts(PerformanceLeaderboardResponse.Counts.builder()
                             .tasks(score.tasksCounted())
@@ -253,9 +190,5 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
                     .build());
         }
         return entries;
-    }
-
-    private LocalDate date(Instant instant) {
-        return instant != null ? instant.atZone(properties.zone()).toLocalDate() : null;
     }
 }

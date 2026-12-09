@@ -1,5 +1,9 @@
 package com.ratana.task_management_api.user.service.impl;
 
+import com.ratana.task_management_api.performance.service.PerformanceFactsLoader;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator.Rating;
+import com.ratana.task_management_api.performance.service.PerformanceScoreCalculator.TaskFacts;
 import com.ratana.task_management_api.user.service.UserPerformanceService;
 import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.user.dto.response.UserPerformanceResponse;
@@ -47,6 +51,8 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
     private final UserRepository userRepository;
     private final TaskRepository taskRepository;
     private final TaskSubmissionRepository taskSubmissionRepository;
+    private final PerformanceFactsLoader factsLoader;
+    private final PerformanceScoreCalculator calculator;
 
     private final BusinessClock businessClock;
 
@@ -69,9 +75,10 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
         UserPerformanceResponse.TaskSummary summary = taskSummary(tasks, completed, overdue.size(), approvedAt);
         UserPerformanceResponse.Rates rates = rates(summary);
         UserPerformanceResponse.SubmissionStats submissionStats = buildSubmissionStats(submissions);
-        double score = performanceScore(tasks.isEmpty(), rates, submissions.isEmpty(), submissionStats);
+        Rating rating = leaderboardRating(userId, from, to, today);
 
-        log.debug("Performance for user {}: {} task(s), {} submission(s), score {}", userId, tasks.size(), submissions.size(), score);
+        log.debug("Performance for user {}: {} task(s), {} submission(s), score {}",
+                userId, tasks.size(), submissions.size(), rating.score());
         return UserPerformanceResponse.builder()
                 .user(userInfo(user))
                 .from(from)
@@ -80,8 +87,9 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
                 .rates(rates)
                 .effort(buildEffort(completed, approvedAt))
                 .submissions(submissionStats)
-                .performanceScore(score)
-                .rating(rating(tasks.isEmpty(), score))
+                .performanceScore(rating.score() != null ? rating.score() : 0)
+                .stars(rating.stars())
+                .rating(ratingLabel(rating))
                 .statusBreakdown(Arrays.stream(TaskStatus.values())
                         .map(status -> new UserPerformanceResponse.StatusCount(status, countStatus(tasks, status)))
                         .toList())
@@ -148,16 +156,33 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
     }
 
     /**
-     * 40% completion, 30% on time, 30% first-pass approval (on-time rate stands in when there are no
-     * submissions). One decimal; 0 with no tasks.
+     * The score and stars the department leaderboard gives this user for the same dates, so the two pages
+     * always agree. Open bounds mean "all time".
      */
-    private static double performanceScore(boolean noTasks, UserPerformanceResponse.Rates rates,
-                                           boolean noSubmissions, UserPerformanceResponse.SubmissionStats submissions) {
-        if (noTasks) {
-            return 0;
+    private Rating leaderboardRating(UUID userId, LocalDate from, LocalDate to, LocalDate today) {
+        LocalDate start = from != null ? from : LocalDate.MIN;
+        LocalDate end = to != null ? to : LocalDate.MAX;
+        List<TaskFacts> facts = factsLoader.factsByPerson(Set.of(userId), start, end, today)
+                .getOrDefault(userId, List.of());
+        return calculator.rate(calculator.score(facts, today));
+    }
+
+    /** A word for the stars, so the label never disagrees with the stars on the leaderboard. */
+    private static String ratingLabel(Rating rating) {
+        if (!rating.rated()) {
+            return "NO_DATA";
         }
-        double quality = noSubmissions ? rates.onTimeRate() : submissions.firstPassApprovalRate();
-        return Math.round((rates.completionRate() * 0.4 + rates.onTimeRate() * 0.3 + quality * 0.3) * 10) / 10.0;
+        double stars = rating.stars();
+        if (stars >= 4.5) {
+            return "EXCELLENT";
+        }
+        if (stars >= 4) {
+            return "GOOD";
+        }
+        if (stars >= 3) {
+            return "AVERAGE";
+        }
+        return "NEEDS_IMPROVEMENT";
     }
 
     private static UserPerformanceResponse.UserInfo userInfo(User user) {
@@ -355,14 +380,6 @@ public class UserPerformanceServiceImpl implements UserPerformanceService {
 
     private static long countStatus(List<Task> tasks, TaskStatus status) {
         return tasks.stream().filter(task -> task.getStatus() == status).count();
-    }
-
-    private static String rating(boolean noData, double score) {
-        if (noData) return "NO_DATA";
-        if (score >= 85) return "EXCELLENT";
-        if (score >= 70) return "GOOD";
-        if (score >= 50) return "AVERAGE";
-        return "NEEDS_IMPROVEMENT";
     }
 
     /** 0-100, one decimal place; 0 when there is nothing to divide by. */
