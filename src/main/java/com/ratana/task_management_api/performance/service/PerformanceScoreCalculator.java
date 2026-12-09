@@ -8,9 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Pure scoring rules, no database access. One person's tasks in a period become five 0-100
@@ -23,10 +21,6 @@ import java.util.Set;
 @Component
 @RequiredArgsConstructor
 public class PerformanceScoreCalculator {
-
-    /** Statuses where the assignee still owes work; past the due date these are overdue. */
-    private static final Set<TaskStatus> OWES_WORK =
-            EnumSet.of(TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.REJECTED, TaskStatus.BLOCKED);
 
     private final PerformanceProperties properties;
 
@@ -41,7 +35,7 @@ public class PerformanceScoreCalculator {
                             LocalDate dueDate, LocalDate deliveredDate, boolean lateWithReason, int rejections) {
 
         public boolean completed() {
-            return status == TaskStatus.APPROVED || status == TaskStatus.DONE;
+            return TaskStatus.COMPLETED.contains(status);
         }
     }
 
@@ -63,21 +57,42 @@ public class PerformanceScoreCalculator {
     }
 
     public MemberScore score(List<TaskFacts> tasks, LocalDate today) {
-        double totalWeight = 0;
-        double completedWeight = 0;
-        double overdueWeight = 0;
-        double deliveredWeight = 0;
-        double onTimeCredit = 0;
-        double qualityPoints = 0;
-        double speedWeight = 0;
-        double speedPoints = 0;
-        int completed = 0;
-        int onTime = 0;
-        int late = 0;
-        int rejections = 0;
-        int overdue = 0;
-
+        Tally tally = new Tally();
         for (TaskFacts task : tasks) {
+            tally.add(task, today);
+        }
+        Double onTimeRate = tally.onTimeRate();
+        Double quality = tally.quality();
+        Double completionRate = tally.completionRate();
+        Double overdueScore = tally.overdueScore();
+        Double speed = tally.speed();
+        Double raw = weightedAverage(onTimeRate, quality, completionRate, overdueScore, speed);
+
+        return new MemberScore(tasks.size(), tally.completed, tally.onTime, tally.late, tally.rejections,
+                tally.overdue, tally.completedWeight, round(onTimeRate), round(quality), round(completionRate),
+                round(overdueScore), round(speed), raw);
+    }
+
+    /**
+     * Running totals over a member's tasks, each weighted by priority. Components are null when there is
+     * nothing to measure them on (no tasks, nothing delivered, no delivered task with a due date).
+     */
+    private final class Tally {
+        private double totalWeight;
+        private double completedWeight;
+        private double overdueWeight;
+        private double deliveredWeight;
+        private double onTimeCredit;
+        private double qualityPoints;
+        private double speedWeight;
+        private double speedPoints;
+        private int completed;
+        private int onTime;
+        private int late;
+        private int rejections;
+        private int overdue;
+
+        void add(TaskFacts task, LocalDate today) {
             double weight = properties.priorityWeight(task.priority());
             totalWeight += weight;
             rejections += task.rejections();
@@ -89,13 +104,16 @@ public class PerformanceScoreCalculator {
                 overdueWeight += weight;
                 overdue++;
             }
-            LocalDate delivered = task.deliveredDate();
-            if (delivered == null) {
-                continue;
+            if (task.deliveredDate() != null) {
+                addDelivered(task, weight);
             }
+        }
+
+        /** Quality, punctuality (late with a reason earns partial credit) and speed of delivered work. */
+        private void addDelivered(TaskFacts task, double weight) {
             deliveredWeight += weight;
             qualityPoints += weight * Math.max(0, 100 - properties.rejectionPenalty() * task.rejections());
-            if (task.dueDate() == null || !delivered.isAfter(task.dueDate())) {
+            if (task.dueDate() == null || !task.deliveredDate().isAfter(task.dueDate())) {
                 onTimeCredit += weight;
                 onTime++;
             } else {
@@ -106,16 +124,34 @@ public class PerformanceScoreCalculator {
             }
             if (task.dueDate() != null) {
                 speedWeight += weight;
-                speedPoints += weight * speed(task);
+                speedPoints += weight * PerformanceScoreCalculator.speed(task);
             }
         }
 
-        Double onTimeRate = deliveredWeight > 0 ? 100 * onTimeCredit / deliveredWeight : null;
-        Double quality = deliveredWeight > 0 ? qualityPoints / deliveredWeight : null;
-        Double completionRate = totalWeight > 0 ? 100 * completedWeight / totalWeight : null;
-        Double overdueScore = totalWeight > 0 ? 100 - 100 * overdueWeight / totalWeight : null;
-        Double speed = speedWeight > 0 ? speedPoints / speedWeight : null;
+        Double onTimeRate() {
+            return deliveredWeight > 0 ? 100 * onTimeCredit / deliveredWeight : null;
+        }
 
+        Double quality() {
+            return deliveredWeight > 0 ? qualityPoints / deliveredWeight : null;
+        }
+
+        Double completionRate() {
+            return totalWeight > 0 ? 100 * completedWeight / totalWeight : null;
+        }
+
+        Double overdueScore() {
+            return totalWeight > 0 ? 100 - 100 * overdueWeight / totalWeight : null;
+        }
+
+        Double speed() {
+            return speedWeight > 0 ? speedPoints / speedWeight : null;
+        }
+    }
+
+    /** The configured component weights over the components that have a value; null when none has. */
+    private Double weightedAverage(Double onTimeRate, Double quality, Double completionRate,
+                                   Double overdueScore, Double speed) {
         double weightSum = 0;
         double pointSum = 0;
         double[][] parts = {
@@ -131,10 +167,7 @@ public class PerformanceScoreCalculator {
                 pointSum += part[0] * part[1];
             }
         }
-        Double raw = weightSum > 0 ? pointSum / weightSum : null;
-
-        return new MemberScore(tasks.size(), completed, onTime, late, rejections, overdue, completedWeight,
-                round(onTimeRate), round(quality), round(completionRate), round(overdueScore), round(speed), raw);
+        return weightSum > 0 ? pointSum / weightSum : null;
     }
 
     /**
@@ -178,7 +211,7 @@ public class PerformanceScoreCalculator {
     }
 
     private static boolean isOverdue(TaskFacts task, LocalDate today) {
-        return task.dueDate() != null && task.dueDate().isBefore(today) && OWES_WORK.contains(task.status());
+        return task.dueDate() != null && task.dueDate().isBefore(today) && TaskStatus.OWES_WORK.contains(task.status());
     }
 
     /** Late = 0; on the due date = 50; submitted as soon as the task started = 100. */
@@ -200,7 +233,7 @@ public class PerformanceScoreCalculator {
         return component != null ? component : Double.NaN;
     }
 
-    static Double round(Double value) {
+    public static Double round(Double value) {
         return value != null ? Math.round(value * 10) / 10.0 : null;
     }
 }

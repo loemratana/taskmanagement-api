@@ -2,11 +2,17 @@ package com.ratana.task_management_api.notification.service;
 
 import com.ratana.task_management_api.notification.enums.NotificationChannel;
 import com.ratana.task_management_api.notification.enums.NotificationType;
+import com.ratana.task_management_api.notification.entity.UserNotificationChannel;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Resolves per-user channel preferences for notification dispatch.
+ * IN_APP is always enabled (inbox). Other channels require an enabled preference row.
+ */
 public interface NotificationPreferenceService {
 
     /**
@@ -22,4 +28,6 @@ public interface NotificationPreferenceService {
     Map<String, Object> resolveChannelConfig(UUID userId, NotificationChannel channel);
 
     void updateChannelPreference(UUID userId, NotificationChannel channel, boolean enabled, Map<String, Object> config);
+
+    List<UserNotificationChannel> getPreferences(UUID userId);
 }

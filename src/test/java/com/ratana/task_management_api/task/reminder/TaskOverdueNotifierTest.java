@@ -87,7 +87,7 @@ class TaskOverdueNotifierTest {
     @Test
     @DisplayName("Submitted (in review) tasks aren't alerted: they wait on the reviewer")
     void owesWork_excludesInReview() {
-        assertThat(TaskOverdueNotifier.OWES_WORK).doesNotContain(TaskStatus.IN_REVIEW, TaskStatus.DONE);
+        assertThat(TaskStatus.OWES_WORK).doesNotContain(TaskStatus.IN_REVIEW, TaskStatus.DONE);
     }
 
     private static OverdueTask overdue(String title, String assignee, UUID watcher) {

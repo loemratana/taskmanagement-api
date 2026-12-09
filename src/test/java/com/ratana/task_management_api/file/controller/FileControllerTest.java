@@ -11,6 +11,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,7 +31,7 @@ class FileControllerTest {
 
     private static UserPrincipal principal(String... permissions) {
         return new UserPrincipal(UUID.randomUUID(), "u@example.com", "hash", null,
-                java.util.Arrays.stream(permissions).map(SimpleGrantedAuthority::new).toList(), true);
+                Arrays.stream(permissions).map(SimpleGrantedAuthority::new).toList(), true);
     }
 
     @BeforeEach

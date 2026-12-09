@@ -9,8 +9,12 @@ import java.util.UUID;
 public interface PermissionService {
 
     PermissionResponse create(PermissionRequest request);
+
     PermissionResponse update(UUID id, PermissionRequest request);
+
     PermissionResponse getById(UUID id);
+
     List<PermissionResponse> getAll();
+
     void delete(UUID id);
 }

@@ -17,7 +17,9 @@ import com.ratana.task_management_api.user.dto.response.UserPerformanceResponse;
 import com.ratana.task_management_api.user.dto.response.UserResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.auth.service.AuthService;
+import com.ratana.task_management_api.user.dto.response.UserProgressResponse;
 import com.ratana.task_management_api.user.service.UserPerformanceService;
+import com.ratana.task_management_api.user.service.UserProgressService;
 import com.ratana.task_management_api.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -37,7 +39,20 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
@@ -55,6 +70,7 @@ public class UserController {
     private final UserService userService;
     private final AuthService authService;
     private final UserPerformanceService userPerformanceService;
+    private final UserProgressService userProgressService;
 
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -86,6 +102,14 @@ public class UserController {
     {
         PageResponse<UserResponse> page = userService.search(fiter,pageable);
         return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(page));
+    }
+
+    @GetMapping(value = "/me/progress", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Your own streak and weekly recap",
+            description = "On-time delivery streak (current and best) and this week's deliveries, approvals and "
+                    + "rejections next to last week's. Weeks run Monday to Sunday in the business timezone.")
+    public ResponseEntity<ApiResponse<UserProgressResponse>> getMyProgress(@AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(userProgressService.getProgress(principal.getId())));
     }
 
     @GetMapping("/me")

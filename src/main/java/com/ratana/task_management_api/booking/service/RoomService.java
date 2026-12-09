@@ -43,10 +43,8 @@ public interface RoomService {
      * Booked and free slots per room per day, {@code from} to {@code to} inclusive (max 31 days).
      * With {@code roomId}: that room only (any status). Otherwise: active rooms matching the filters.
      */
-    RoomCalendarResponse calendar(LocalDate from, LocalDate to, UUID roomId,
-                                  Integer minCapacity, RoomFacility facility);
+    RoomCalendarResponse calendar(LocalDate from, LocalDate to, UUID roomId, Integer minCapacity, RoomFacility facility);
 
     /** Active rooms free for the whole window, with at least {@code minCapacity} seats. */
-    List<RoomResponse> findAvailable(LocalDate date, LocalTime startTime, LocalTime endTime,
-                                     Integer minCapacity, RoomFacility facility);
+    List<RoomResponse> findAvailable(LocalDate date, LocalTime startTime, LocalTime endTime, Integer minCapacity, RoomFacility facility);
 }

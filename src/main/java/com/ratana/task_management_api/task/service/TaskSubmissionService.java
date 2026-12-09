@@ -25,6 +25,5 @@ public interface TaskSubmissionService {
 
     TaskSubmissionResponse get(UUID taskId, UUID submissionId, UserPrincipal actor);
 
-    TaskSubmissionResponse review(UUID taskId, UUID submissionId, ReviewSubmissionRequest request,
-                                  UserPrincipal actor);
+    TaskSubmissionResponse review(UUID taskId, UUID submissionId, ReviewSubmissionRequest request, UserPrincipal actor);
 }

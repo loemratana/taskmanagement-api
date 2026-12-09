@@ -10,7 +10,7 @@ public interface StorageService {
     /** Uploads into a custom directory, e.g. "avatars", "tasks/42", "reports/2026/10". */
     FileUploadResponse upload(MultipartFile file, String directory);
 
-    /** Uploads raw bytes under an exact key (used by AttachmentServiceImpl). */
+    /** Uploads raw bytes under an exact key (used by AttachmentService). */
     void upload(String storageKey, byte[] content, String contentType);
 
     void delete(String storageKey);

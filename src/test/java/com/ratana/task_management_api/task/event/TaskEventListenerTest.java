@@ -16,7 +16,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * The listener only delegates and isolates failures; notification rules are
- * covered by NotificationServiceImplTest.
+ * covered by NotificationServiceTest.
  */
 @ExtendWith(MockitoExtension.class)
 class TaskEventListenerTest {
@@ -52,6 +52,6 @@ class TaskEventListenerTest {
 
     private static TaskEvent event() {
         return new TaskEvent(TaskEventType.ASSIGNED, UUID.randomUUID(), "Write report", UUID.randomUUID(),
-                UUID.randomUUID(), "Alice", UUID.randomUUID(), UUID.randomUUID(), null, null, null, null, null, null, null, null);
+                UUID.randomUUID(), "Alice", UUID.randomUUID(), UUID.randomUUID(), null, null, null, null, null, null, null, null, null);
     }
 }

@@ -17,6 +17,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -146,5 +147,23 @@ class TaskReminderSchedulerTest {
         scheduler.checkReminders();
 
         verify(taskReminderService).processDueReminder(eq(task), any(TaskReminderSchedule.class), eq(LocalDate.of(2026, 8, 31)));
+    }
+
+    @Test
+    @DisplayName("Settings for all candidates come from one bulk lookup, not one query per task")
+    void existingSettings_loadedInOneLookup() {
+        Task first = newTask();
+        Task second = newTask();
+        when(taskRepository.findActiveNonTerminalWithAssignee(any())).thenReturn(List.of(first, second));
+        when(taskReminderService.findSettings(any())).thenReturn(Map.of(
+                first.getId(), settingWith(first, true, LocalTime.of(9, 0)),
+                second.getId(), settingWith(second, true, LocalTime.of(9, 0))));
+
+        scheduler.checkReminders();
+
+        verify(taskReminderService).findSettings(List.of(first.getId(), second.getId()));
+        verify(taskReminderService, never()).getOrCreateSettings(any());
+        verify(taskReminderService).processDueReminder(eq(first), any(TaskReminderSchedule.class), any());
+        verify(taskReminderService).processDueReminder(eq(second), any(TaskReminderSchedule.class), any());
     }
 }

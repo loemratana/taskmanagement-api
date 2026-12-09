@@ -21,6 +21,10 @@
         <module name="UnusedImports"/>
         <module name="RedundantImport"/>
         <module name="IllegalImport"/>
+        <!-- Explicit imports; static ones (Mockito.*, assertThat) may use a wildcard. -->
+        <module name="AvoidStarImport">
+            <property name="allowStaticMemberImports" value="true"/>
+        </module>
 
         <!-- Likely bugs -->
         <module name="EqualsHashCode"/>
@@ -39,7 +43,7 @@
 
         <!-- Size -->
         <module name="MethodLength">
-            <property name="max" value="120"/>
+            <property name="max" value="60"/>
         </module>
         <module name="ParameterNumber">
             <property name="max" value="10"/>

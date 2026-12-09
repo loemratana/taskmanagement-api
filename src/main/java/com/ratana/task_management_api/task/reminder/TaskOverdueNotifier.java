@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.task.reminder;
 
+import com.ratana.task_management_api.common.time.BusinessClock;
 import com.ratana.task_management_api.notification.dto.request.NotificationRequest;
 import com.ratana.task_management_api.notification.enums.NotificationPriority;
 import com.ratana.task_management_api.notification.enums.NotificationType;
@@ -11,18 +12,14 @@ import com.ratana.task_management_api.task.repository.TaskRepository;
 import com.ratana.task_management_api.user.entity.User;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,17 +40,13 @@ import java.util.stream.Collectors;
 @Component
 public class TaskOverdueNotifier {
 
-    /** Still owes work. IN_REVIEW is excluded: it was submitted and waits on the reviewer, not the assignee. */
-    static final Set<TaskStatus> OWES_WORK =
-            EnumSet.of(TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.REJECTED, TaskStatus.BLOCKED);
     static final int SUMMARY_LISTED = 3;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
     private final TaskRepository taskRepository;
     private final NotificationService notificationService;
     private final TransactionTemplate readOnly;
-    private final Clock clock;
-    private final ZoneId zone;
+    private final BusinessClock businessClock;
 
     /** A task that just became overdue, read out of the database before anything is sent. */
     record OverdueTask(UUID taskId, String title, LocalDate dueDate, UUID senderId, String assigneeName,
@@ -61,22 +54,20 @@ public class TaskOverdueNotifier {
     }
 
     public TaskOverdueNotifier(TaskRepository taskRepository, NotificationService notificationService,
-                               PlatformTransactionManager transactionManager, Clock clock,
-                               @Value("${app.reminder.default-timezone:Asia/Phnom_Penh}") String zone) {
+                               PlatformTransactionManager transactionManager, BusinessClock businessClock) {
         this.taskRepository = taskRepository;
         this.notificationService = notificationService;
         this.readOnly = new TransactionTemplate(transactionManager);
         this.readOnly.setReadOnly(true);
-        this.clock = clock;
-        this.zone = ZoneId.of(zone);
+        this.businessClock = businessClock;
     }
 
     @SchedulerLock(name = "task-overdue-notify", lockAtLeastFor = "PT5M", lockAtMostFor = "PT30M")
     @Scheduled(cron = "${app.reminder.overdue-cron:0 0 9 * * *}", zone = "${app.reminder.default-timezone:Asia/Phnom_Penh}")
     public void notifyNewlyOverdue() {
-        LocalDate yesterday = LocalDate.now(clock.withZone(zone)).minusDays(1);
+        LocalDate yesterday = businessClock.today().minusDays(1);
         List<OverdueTask> overdue = readOnly.execute(status ->
-                taskRepository.findActiveDueOnWithStatus(yesterday, OWES_WORK).stream()
+                taskRepository.findActiveDueOnWithStatus(yesterday, TaskStatus.OWES_WORK).stream()
                         .map(TaskOverdueNotifier::toOverdueTask)
                         .toList());
         if (overdue == null || overdue.isEmpty()) {

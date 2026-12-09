@@ -29,4 +29,10 @@ public enum NotificationType {
     // Monthly / yearly top performers (performance awards)
     PERFORMANCE_AWARD,
 
+    // A teammate's birthday or top-performer wish (celebrations)
+    CELEBRATION_WISH,
+
+    // Morning birthday announcement: to the birthday person and the people who celebrate them
+    CELEBRATION_BIRTHDAY,
+
 }

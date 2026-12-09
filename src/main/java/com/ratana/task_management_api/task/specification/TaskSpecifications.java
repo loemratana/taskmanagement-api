@@ -184,30 +184,51 @@ public final class TaskSpecifications {
                 : cb.conjunction();
     }
 
-    private static final List<TaskStatus> FINISHED_STATUSES =
-            List.of(TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.CANCELLED);
-
-    /** "Today" for overdue checks: the business timezone, not the server's (set once at startup). */
-    private static volatile java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Phnom_Penh");
-
-    public static void setBusinessZone(java.time.ZoneId zone) {
-        businessZone = zone;
-    }
-
-    public static Specification<Task> overdue(Boolean enabled) {
+    /**
+     * Past its due date and not finished. {@code today} is the business-timezone date
+     * ({@link com.ratana.task_management_api.common.time.BusinessClock#today()}), not the server's.
+     */
+    public static Specification<Task> overdue(Boolean enabled, LocalDate today) {
         return (root, query, cb) -> {
             if (!Boolean.TRUE.equals(enabled)) {
                 return cb.conjunction();
             }
             return cb.and(
                     cb.isNotNull(root.get("dueDate")),
-                    cb.lessThan(root.get("dueDate"), LocalDate.now(businessZone)),
-                    cb.not(root.get("status").in(FINISHED_STATUSES)));
+                    cb.lessThan(root.get("dueDate"), today),
+                    cb.not(root.get("status").in(TaskStatus.FINISHED)));
         };
     }
 
-    /** Combines every optional filter field on {@link TaskFilterRequest} with AND. */
-    public static Specification<Task> fromFilter(TaskFilterRequest filter) {
+    /**
+     * Due within [from, to], both ends inclusive; either end may be null (open-ended). Any bound leaves
+     * out tasks without a due date. A range that ends before it starts matches nothing.
+     */
+    public static Specification<Task> dueBetween(LocalDate from, LocalDate to) {
+        return (root, query, cb) -> {
+            if (from == null && to == null) {
+                return cb.conjunction();
+            }
+            if (from != null && to != null && to.isBefore(from)) {
+                return cb.disjunction();
+            }
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.isNotNull(root.get("dueDate")));
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("dueDate"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("dueDate"), to));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    /**
+     * Combines every optional filter field on {@link TaskFilterRequest} with AND. {@code today} is the
+     * business-timezone date the overdue filter compares due dates with.
+     */
+    public static Specification<Task> fromFilter(TaskFilterRequest filter, LocalDate today) {
         return withStatus(filter.getTaskStatus())
                 .and(withPriority(filter.getPriority()))
                 .and(withDepartment(filter.getDepartmentId()))
@@ -216,7 +237,8 @@ public final class TaskSpecifications {
                 .and(withAssignedBy(filter.getAssignedById()))
                 .and(topLevelOnly(filter.getTopLevelOnly()))
                 .and(excludeNestedSubtasks(filter.getExcludeNestedSubtasks(), filter.getAssigneeId()))
-                .and(overdue(filter.getOverdue()))
+                .and(overdue(filter.getOverdue(), today))
+                .and(dueBetween(filter.getDueFrom(), filter.getDueTo()))
                 .and(withKeyword(filter.getTitleContains()));
     }
 }

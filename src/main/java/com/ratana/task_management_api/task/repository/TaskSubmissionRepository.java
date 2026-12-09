@@ -2,6 +2,7 @@ package com.ratana.task_management_api.task.repository;
 
 import com.ratana.task_management_api.task.enums.SubmissionStatus;
 import com.ratana.task_management_api.task.entity.TaskSubmission;
+import com.ratana.task_management_api.user.enums.UserStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -31,23 +32,34 @@ public interface TaskSubmissionRepository extends JpaRepository<TaskSubmission, 
     @EntityGraph(attributePaths = {"task", "submittedBy", "reviewedBy"})
     Page<TaskSubmission> findBySubmittedByIdAndStatus(UUID submittedById, SubmissionStatus status, Pageable pageable);
 
-    /** Review queue: excludes the reviewer's own submissions and archived tasks. */
-    @EntityGraph(attributePaths = {"task", "submittedBy", "reviewedBy"})
-    Page<TaskSubmission> findByStatusAndTaskActiveTrueAndSubmittedByIdNot(
-            SubmissionStatus status, UUID reviewerId, Pageable pageable);
+    // "Active account", as User#isAccountEnabled, for the creator, the reviewer and the department manager.
+    String CREATOR_ACTIVE = "(c.status = :activeStatus AND c.active = true)";
+    String REVIEWER_ACTIVE = "(r.status = :activeStatus AND r.active = true)";
+    String MANAGER_ACTIVE = "(m.status = :activeStatus AND m.active = true)";
 
-    @EntityGraph(attributePaths = {"task", "submittedBy", "reviewedBy"})
-    Page<TaskSubmission> findByStatusAndTaskDepartmentIdAndTaskActiveTrueAndSubmittedByIdNot(
-            SubmissionStatus status, UUID departmentId, UUID reviewerId, Pageable pageable);
+    /** Who a pending submission is reported to: mirrors Task#reportsTo. Expects aliases s, t, c, r, d, m. */
+    String REPORTED_TO = " WHERE s.status = :status AND t.active = true AND s.submittedBy.id <> :userId"
+            + " AND ((c.id = :userId AND " + CREATOR_ACTIVE + ")"
+            + " OR (r.id = :userId AND " + REVIEWER_ACTIVE + ")"
+            // Neither the creator nor the named reviewer is active any more: the department manager reviews.
+            // A null status counts as inactive (COALESCE), like the Java rule.
+            + " OR (d.active = true AND m.id = :userId AND " + MANAGER_ACTIVE
+            + " AND (c.id IS NULL OR COALESCE(c.status, 'INACTIVE') <> :activeStatus OR c.active = false)"
+            + " AND (r.id IS NULL OR COALESCE(r.status, 'INACTIVE') <> :activeStatus OR r.active = false)))";
 
-    /** Submissions on active tasks whose primary assignee reports directly to the given manager. */
+    String REPORTED_TO_JOINS = " JOIN s.task t LEFT JOIN t.creator c LEFT JOIN t.reviewer r"
+            + " LEFT JOIN t.department d LEFT JOIN d.manager m";
+
+    /**
+     * Review queue: submissions on active tasks reported to the user (Task#reportsTo): ones they
+     * created or were named reviewer of, and, as department manager, ones whose creator and reviewer
+     * are no longer active. Never their own. The joins are LEFT so a missing reviewer doesn't hide a task.
+     */
     @EntityGraph(attributePaths = {"task", "submittedBy", "reviewedBy"})
-    @Query(value = "SELECT s FROM TaskSubmission s WHERE s.status = :status AND s.task.active = true"
-            + " AND s.task.assignee.manager.id = :managerId AND s.submittedBy.id <> :managerId",
-            countQuery = "SELECT COUNT(s) FROM TaskSubmission s WHERE s.status = :status AND s.task.active = true"
-                    + " AND s.task.assignee.manager.id = :managerId AND s.submittedBy.id <> :managerId")
-    Page<TaskSubmission> findByStatusForDirectReportsOf(
-            @Param("status") SubmissionStatus status, @Param("managerId") UUID managerId, Pageable pageable);
+    @Query(value = "SELECT s FROM TaskSubmission s" + REPORTED_TO_JOINS + REPORTED_TO,
+            countQuery = "SELECT COUNT(s) FROM TaskSubmission s" + REPORTED_TO_JOINS + REPORTED_TO)
+    Page<TaskSubmission> findPendingReportedTo(@Param("status") SubmissionStatus status, @Param("userId") UUID userId,
+                                               @Param("activeStatus") UserStatus activeStatus, Pageable pageable);
 
     /** User performance source: every submission the user made, with its task for date filtering. */
     @EntityGraph(attributePaths = {"task"})

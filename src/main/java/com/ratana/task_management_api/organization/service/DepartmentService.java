@@ -20,9 +20,9 @@ public interface DepartmentService {
 
     List<DepartmentResponse> getAllFlat();
 
-    DepartmentResponse assignManager(UUID departmentId, UUID managerId);
-
     void delete(UUID id);
+
+    DepartmentResponse assignManager(UUID departmentId, UUID managerId);
 
     List<DepartmentMemberResponse> getMembers(UUID departmentId);
 }

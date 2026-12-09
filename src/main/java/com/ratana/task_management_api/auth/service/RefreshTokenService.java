@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface RefreshTokenService {
+
     String createRefreshToken(User user, DeviceMetadata deviceMetadata);
 
     RefreshTokenResponse verifyAndGet(String rawToken);

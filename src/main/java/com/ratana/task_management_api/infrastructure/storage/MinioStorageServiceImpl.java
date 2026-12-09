@@ -3,7 +3,7 @@ package com.ratana.task_management_api.infrastructure.storage;
 import com.ratana.task_management_api.file.config.AttachmentUploadPolicy;
 import com.ratana.task_management_api.file.dto.response.FileUploadResponse;
 import com.ratana.task_management_api.file.exception.FileSizeExceededException;
-import com.ratana.task_management_api.common.exception.InvalidRequestException;
+import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.file.exception.UnsupportedFileTypeException;
 import io.minio.GetObjectArgs;
 import io.minio.GetPresignedObjectUrlArgs;
@@ -73,7 +73,7 @@ public class MinioStorageServiceImpl implements StorageService {
         catch (Exception e)
         {
             log.error("Failed to upload file. bucket={}, key={}", minioProperties.bucket(), storageKey, e);
-            throw  new StorageException("Failed to upload file to storage.", e);
+            throw new StorageException("Failed to upload file to storage.", e);
         }
         return FileUploadResponse.builder()
                 .storageKey(storageKey)
@@ -155,7 +155,7 @@ public class MinioStorageServiceImpl implements StorageService {
 
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new InvalidRequestException("Uploaded file is empty.");
+            throw new BadRequestException("Uploaded file is empty.");
         }
 
         if (file.getSize() > AttachmentUploadPolicy.MAX_FILE_SIZE_BYTES) {

@@ -7,8 +7,25 @@ import com.ratana.task_management_api.user.entity.User;
 
 import com.ratana.task_management_api.task.enums.Priority;
 import com.ratana.task_management_api.task.enums.TaskStatus;
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -18,7 +35,10 @@ import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "tasks")
@@ -69,6 +89,14 @@ public class Task {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_by_id")
     private User assignedBy;
+
+    /**
+     * Someone the creator named to review submitted work besides themselves; null when only the
+     * creator reviews. Work is always reported to the creator, never to a department manager.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewer_id")
+    private User reviewer;
 
 
     // multiple employees
@@ -191,7 +219,15 @@ public class Task {
     }
 
     private static boolean isCompletedStatus(TaskStatus status) {
-        return status == TaskStatus.DONE || status == TaskStatus.APPROVED;
+        return status != null && status.isCompleted();
+    }
+
+    /**
+     * Past its due date and not finished; the same rule as {@code TaskSpecifications.overdue}.
+     * {@code today} is the business-timezone date ({@code BusinessClock.today()}).
+     */
+    public boolean isOverdueOn(LocalDate today) {
+        return dueDate != null && dueDate.isBefore(today) && !TaskStatus.FINISHED.contains(status);
     }
 
     /** True if user is the primary assignee or listed in multi-assignee assignments. */
@@ -206,6 +242,46 @@ public class Task {
                 .anyMatch(a -> a.getUser() != null && userId.equals(a.getUser().getId()));
     }
 
+
+    /**
+     * The people the task's work is reported to: they review submissions and get the updates. Its
+     * creator and the reviewer the creator named, while their accounts are active. When neither is
+     * (the creator left and named no one), the manager of the task's department takes over, so the
+     * work never waits for someone who can't answer. Empty only when that department has no active
+     * manager either.
+     *
+     * <p>Not the assignee's own manager. Call inside a transaction: it follows lazy user links.
+     */
+    public List<User> reportsTo() {
+        List<User> people = new ArrayList<>(2);
+        if (creator != null && creator.isAccountEnabled()) {
+            people.add(creator);
+        }
+        if (reviewer != null && reviewer.isAccountEnabled()
+                && (creator == null || !reviewer.getId().equals(creator.getId()))) {
+            people.add(reviewer);
+        }
+        if (people.isEmpty() && department != null && department.isActive()
+                && department.getManager() != null && department.getManager().isAccountEnabled()) {
+            people.add(department.getManager());
+        }
+        return people;
+    }
+
+    /** True when {@code userId} is one of {@link #reportsTo()}: they may review, close and see the task. */
+    public boolean isReportedTo(UUID userId) {
+        return userId != null && reportsTo().stream().anyMatch(person -> userId.equals(person.getId()));
+    }
+
+    /**
+     * True when the work is reported to {@code userId} and nobody else: their own task with no active
+     * reviewer, or the department manager's own work once they stand in for a creator who left. No
+     * one else could decide on it, so their submission completes it. False when nobody can review.
+     */
+    public boolean isReportedOnlyTo(UUID userId) {
+        List<User> people = reportsTo();
+        return userId != null && !people.isEmpty() && people.stream().allMatch(person -> userId.equals(person.getId()));
+    }
 
     public void addAssignment(TaskAssignment assignment) {
         assignments.add(assignment);

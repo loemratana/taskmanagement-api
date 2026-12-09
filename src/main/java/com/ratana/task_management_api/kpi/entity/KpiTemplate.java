@@ -3,7 +3,9 @@ package com.ratana.task_management_api.kpi.entity;
 import com.ratana.task_management_api.common.entity.BaseEntity;
 import com.ratana.task_management_api.organization.entity.Position;
 
-import jakarta.persistence.*;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 
 
 //@Entity

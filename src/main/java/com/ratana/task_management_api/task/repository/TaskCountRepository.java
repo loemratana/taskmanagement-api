@@ -4,6 +4,7 @@ import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.task.enums.TaskStatus;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 /** Aggregate task counts, mixed into {@link TaskRepository} (implemented by TaskCountRepositoryImpl). */
@@ -14,8 +15,8 @@ public interface TaskCountRepository {
 
     /**
      * Tasks matching {@code spec}, grouped by status, with how many of each are overdue
-     * ({@code TaskSpecifications.overdue(true)}). One query, instead of a COUNT per status.
+     * ({@code TaskSpecifications.overdue(true, today)}, today being the business-timezone date). One query, instead of a COUNT per status.
      * Statuses with no tasks are absent.
      */
-    Map<TaskStatus, StatusCount> countByStatusWithOverdue(Specification<Task> spec);
+    Map<TaskStatus, StatusCount> countByStatusWithOverdue(Specification<Task> spec, LocalDate today);
 }

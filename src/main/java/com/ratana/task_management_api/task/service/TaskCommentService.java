@@ -9,7 +9,7 @@ import java.util.UUID;
 
 public interface TaskCommentService {
 
-    TaskCommentResponse addComment(UUID taskId, TaskCommentRequest request, UserPrincipal actor);
+    TaskCommentResponse addComment(UUID taskId, TaskCommentRequest request, UserPrincipal principal);
 
-    List<TaskCommentResponse> listComments(UUID taskId, UserPrincipal actor);
+    List<TaskCommentResponse> listComments(UUID taskId, UserPrincipal principal);
 }

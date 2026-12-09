@@ -14,8 +14,6 @@ import java.util.UUID;
 
 public interface AnnouncementService {
 
-    // ---- Admin ----
-
     /** publishMode NOW publishes immediately unless draft=true; SCHEDULED waits for publishAt. */
     AnnouncementResponse create(AnnouncementRequest request, UUID actorId);
 
@@ -43,16 +41,12 @@ public interface AnnouncementService {
 
     AnnouncementAnalyticsResponse getAnalytics(UUID currentUserId);
 
-    // ---- Employee ----
-
     PageResponse<AnnouncementFeedResponse> getFeed(UUID userId, Pageable pageable);
 
     /** Records a view. 404 unless the announcement is live and targets the user. */
     AnnouncementFeedResponse viewFromFeed(UUID id, UUID userId);
 
     void markRead(UUID id, UUID userId);
-
-    // ---- Scheduler ----
 
     /** Publishes one scheduled announcement if it is still due; false if it was skipped. */
     boolean publishIfDue(UUID id);

@@ -7,8 +7,6 @@ import com.ratana.task_management_api.user.dto.request.AssignOrgRequest;
 import com.ratana.task_management_api.user.dto.request.UserCreateRequest;
 import com.ratana.task_management_api.user.dto.request.UserFilterRequest;
 import com.ratana.task_management_api.user.dto.request.UserUpdateRequest;
-
-
 import com.ratana.task_management_api.organization.dto.response.EmployeeHierarchyResponse;
 import com.ratana.task_management_api.user.dto.response.ManagerResponse;
 import com.ratana.task_management_api.organization.dto.response.OrgTreeNodeResponse;
@@ -30,9 +28,6 @@ public interface UserService {
 
     UserResponse update(UUID id, UserUpdateRequest request);
 
-    UserResponse uploadAvatar(UUID id , MultipartFile file);
-    void removeAvatar(UUID id);
-
     void deactivate(UUID id);
 
     void activate(UUID id);
@@ -44,6 +39,10 @@ public interface UserService {
     UserResponse assignOrg(UUID id, AssignOrgRequest request);
 
     void changePassword(UUID id, ChangePasswordRequest request);
+
+    UserResponse uploadAvatar(UUID id, MultipartFile file);
+
+    void removeAvatar(UUID id);
 
     List<UserResponse> getDirectReports(UUID managerId);
 

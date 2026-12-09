@@ -1,5 +1,6 @@
 package com.ratana.task_management_api.task.service;
 
+import com.ratana.task_management_api.task.workflow.TaskWorkflowService;
 import com.ratana.task_management_api.task.dto.response.TaskCountsResponse;
 import com.ratana.task_management_api.task.dto.request.AssignMultipleUsersRequest;
 import com.ratana.task_management_api.task.dto.request.AssignTaskRequest;
@@ -16,25 +17,36 @@ import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Domain task operations. Authorization is delegated to {@link TaskAuthorizationService}
+ * / {@link TaskWorkflowService}; notifications are triggered only via domain events.
+ */
 public interface TaskService {
 
-    TaskResponse createTask(CreateTaskRequest createTaskRequest, UserPrincipal userPrincipal);
+    TaskResponse createTask(CreateTaskRequest request, UserPrincipal userPrincipal);
+
     TaskResponse assignTask(UUID taskId, AssignTaskRequest assignTaskRequest);
+
+    TaskResponse assignTask(UUID taskId, UUID userId);
+
     TaskResponse updateOwnTask(UUID taskId, UpdateTaskRequest updateTaskRequest);
 
-    TaskResponse getTask(UUID taskId,UserPrincipal userPrincipal);
-
-    /** Soft-deletes the task and its subtasks (is_active = false). Archived tasks behave as not found. */
-    void archiveTask(UUID taskId, UserPrincipal userPrincipal);
     TaskResponse changeStatus(UUID id, String status);
 
     /** {@code reason} is required when reopening a DONE/CANCELLED task, optional otherwise. */
     TaskResponse changeStatus(UUID id, String status, String reason);
 
-    /** Admin-only move outside the status graph; reason required, always audited. */
+    /**
+     * Admin escape hatch outside the status graph (e.g. fixing a task stuck after a data error).
+     * Requires a reason and is always audited as STATUS_OVERRIDDEN. Refused while a submission is
+     * pending, so a submission can never be left PENDING on a task that is no longer in review.
+     */
     TaskResponse overrideStatus(UUID id, String status, String reason);
 
-    TaskResponse assignTask(UUID taskId, UUID userId);
+    TaskResponse getTask(UUID taskId, UserPrincipal userPrincipal);
+
+    /** Soft-deletes the task and its subtasks (is_active = false). Archived tasks behave as not found. */
+    void archiveTask(UUID taskId, UserPrincipal userPrincipal);
 
     PageResponse<TaskResponse> searchTasks(TaskFilterRequest filter, Pageable pageable, UserPrincipal userPrincipal);
 
@@ -44,5 +56,4 @@ public interface TaskService {
     List<TaskAssignmentResponse> assignAdditionalUsers(UUID taskId, AssignMultipleUsersRequest request);
 
     ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal);
-
 }

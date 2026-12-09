@@ -8,10 +8,16 @@ import java.util.List;
 import java.util.UUID;
 
 public interface RoleService {
+
     RoleResponse create(RoleRequest request);
+
     RoleResponse update(UUID id, RoleRequest request);
+
     RoleResponse getById(UUID id);
+
     List<RoleResponse> getAll();
+
     void delete(UUID id);
+
     RoleResponse assignPermissions(UUID roleId, AssignPermissionsRequest request);
 }

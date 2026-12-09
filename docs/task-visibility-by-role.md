@@ -165,7 +165,7 @@ There is also an older `specification/TaskSpecification.java` (filter helpers). 
 
 ## Anti-patterns to avoid
 
-- Hardcoding `ROLE_ADMIN` / `ROLE_MANAGER` inside `TaskServiceImpl`
+- Hardcoding `ROLE_ADMIN` / `ROLE_MANAGER` inside `TaskService`
 - Returning all tasks then filtering in Java for large datasets
 - Different rules for list vs get-by-id
 - Using department scope when the product requirement is “my team members”
