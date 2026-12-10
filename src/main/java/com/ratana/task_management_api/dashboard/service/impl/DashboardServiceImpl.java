@@ -7,6 +7,8 @@ import com.ratana.task_management_api.dashboard.dto.response.DashboardSummaryRes
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.organization.dto.response.DepartmentResponse;
 import com.ratana.task_management_api.organization.service.DepartmentService;
+import com.ratana.task_management_api.report.ReportScope;
+import com.ratana.task_management_api.report.ReportScopeResolver;
 import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.task.enums.TaskStatus;
 import com.ratana.task_management_api.task.mapper.TaskMapper;
@@ -35,14 +37,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static com.ratana.task_management_api.dashboard.specification.DashboardSpecification.*;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class DashboardServiceImpl implements DashboardService {
 
-    private static final String ROLE_ADMIN    = "ADMIN";
     private static final String ROLE_MANAGER  = "MANAGER";
     private static final String ROLE_EMPLOYEE = "EMPLOYEE";
 
@@ -60,6 +60,7 @@ public class DashboardServiceImpl implements DashboardService {
     /** "Today" for overdue counts is the business date, not the server's (UTC in Docker). */
     private final BusinessClock businessClock;
     private final EntityManager entityManager;
+    private final ReportScopeResolver reportScopeResolver;
 
     @Override
     @Transactional(readOnly = true)
@@ -68,27 +69,28 @@ public class DashboardServiceImpl implements DashboardService {
             throw new AccessDeniedException("Unauthenticated");
         }
 
-        // Roles from the authenticated principal (active roles only), not another user query.
-        boolean isAdmin = hasRole(principal, ROLE_ADMIN);
+        DashboardFilter f = filter != null ? filter : new DashboardFilter();
+        ReportScope scope = reportScopeResolver.resolve(principal, f);
+        boolean viewAll = scope.viewAll();
         // Archived tasks never count, matching /tasks/me/assigned-kpi. A group task counts once per
         // member (its subtasks), not again as the parent.
-        Specification<Task> spec = resolveScope(principal, isAdmin, filter)
+        Specification<Task> spec = resolveScope(principal, scope, f)
                 .and(TaskSpecifications.activeOnly())
                 .and(TaskSpecifications.notGroupTask());
 
-        log.debug("Building dashboard summary for user={} (admin={}) with filter={}",
-                principal.getId(), isAdmin, filter);
+        log.debug("Building dashboard summary for user={} (viewAll={}) with filter={}",
+                principal.getId(), viewAll, filter);
 
-        return buildSummary(spec, isAdmin);
+        return buildSummary(spec, viewAll);
     }
 
 
-    private DashboardSummaryResponse buildSummary(Specification<Task> spec, boolean isAdmin) {
+    private DashboardSummaryResponse buildSummary(Specification<Task> spec, boolean viewAll) {
         TaskCounts counts = countTasks(spec, businessClock.today());
 
         Long totalEmployees = null;
         Long totalManagers = null;
-        if (isAdmin) {
+        if (viewAll) {
             Map<String, Long> byRole = countUsersByRole();
             totalEmployees = byRole.getOrDefault(ROLE_EMPLOYEE, 0L);
             totalManagers = byRole.getOrDefault(ROLE_MANAGER, 0L);
@@ -97,8 +99,8 @@ public class DashboardServiceImpl implements DashboardService {
         int fetchLimit = Math.max(RECENT_LIMIT, ACTIVITY_LIMIT) * 2;
         List<Task> recent = findNewest(spec, fetchLimit);
 
-        log.debug("Dashboard counts (admin={}): total={}, byStatus={}, overdue={}",
-                isAdmin, counts.total, counts.byStatus, counts.overdue);
+        log.debug("Dashboard counts (viewAll={}): total={}, byStatus={}, overdue={}",
+                viewAll, counts.total, counts.byStatus, counts.overdue);
 
         return DashboardSummaryResponse.builder()
                 .totalEmployees(totalEmployees)
@@ -109,7 +111,7 @@ public class DashboardServiceImpl implements DashboardService {
                 .pendingApproval(counts.byStatus.getOrDefault(TaskStatus.IN_REVIEW, 0L))
                 .overdueTasks(counts.overdue)
                 .taskStatusBreakdown(buildStatusBreakdown(counts.byStatus))
-                .departmentPerformance(buildDepartmentPerformance(counts.byDepartment, isAdmin))
+                .departmentPerformance(buildDepartmentPerformance(counts.byDepartment, viewAll))
                 .recentTasks(taskMapper.toListResponse(recent.stream().limit(RECENT_LIMIT).toList()))
                 .recentActivities(buildRecentActivities(recent))
                 .build();
@@ -130,7 +132,7 @@ public class DashboardServiceImpl implements DashboardService {
     /**
      * SELECT department_id, status, COUNT(*), SUM(due_date &lt; today) FROM tasks WHERE spec
      * GROUP BY department_id, status. Overdue = due before today and not finished
-     * (same rule as DashboardSpecification#overdue).
+     * (same rule as TaskSpecifications#overdue).
      */
     private TaskCounts countTasks(Specification<Task> spec, LocalDate today) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
@@ -216,12 +218,12 @@ public class DashboardServiceImpl implements DashboardService {
 
     /**
      * Scoped department performance.
-     * - ADMIN sees every active department (even zero-count ones) so the chart is stable.
+     * - Callers who see every department (ADMIN, reports:view:all) get every active department (even zero-count ones) so the chart is stable.
      * - Non-admins only see departments that actually appear in their scoped tasks.
      * Departments come from the cached list (GET /departments), sorted by name.
      */
     private List<DashboardSummaryResponse.DepartmentTaskCount> buildDepartmentPerformance(
-            Map<UUID, Long> counts, boolean isAdmin) {
+            Map<UUID, Long> counts, boolean viewAll) {
 
         List<DashboardSummaryResponse.DepartmentTaskCount> performance = new ArrayList<>();
         for (DepartmentResponse dept : departmentService.getAllFlat()) {
@@ -229,7 +231,7 @@ public class DashboardServiceImpl implements DashboardService {
                 continue;
             }
             Long count = counts.get(dept.getId());
-            if (!isAdmin && count == null) {
+            if (!viewAll && count == null) {
                 continue; // hide departments outside the user's scope
             }
             performance.add(DashboardSummaryResponse.DepartmentTaskCount.builder()
@@ -244,39 +246,21 @@ public class DashboardServiceImpl implements DashboardService {
     // Scope resolution
     // =====================================================================
 
-    private Specification<Task> resolveScope(UserPrincipal user, boolean isAdmin, DashboardFilter filter) {
-        DashboardFilter f = (filter != null) ? filter : new DashboardFilter();
-
-        if (isAdmin) {
-            return allOf(
-                    assignedBy(f.getManagerId()),
-                    byEmployee(f.getEmployeeId()),
-                    hasDepartment(f.getDepartmentId()),
-                    createdBetween(f.getStartDate(), f.getEndDate())
-            );
+    /**
+     * Department and position go through the shared report rule ({@link ReportScopeResolver}); the
+     * controller only lets in callers who may see every department, so the other filters are theirs too.
+     */
+    private Specification<Task> resolveScope(UserPrincipal user, ReportScope scope, DashboardFilter f) {
+        Specification<Task> spec = TaskSpecifications.withDepartment(scope.departmentId())
+                .and(TaskSpecifications.withAssigneePosition(scope.positionId()))
+                .and(TaskSpecifications.createdBetween(f.getStartDate(), f.getEndDate(), businessClock.zone()));
+        if (!scope.viewAll() && (f.getManagerId() != null || f.getEmployeeId() != null)) {
+            log.warn("User {} may not filter the dashboard by managerId/employeeId", user.getId());
+            throw new AccessDeniedException("Only callers who can view all reports may filter by managerId/employeeId");
         }
-
-        // Non-admins cannot use admin-only filters — fail loudly, don't silently ignore.
-        if (f.getManagerId() != null || f.getDepartmentId() != null || f.getEmployeeId() != null) {
-            throw new AccessDeniedException("Only ADMIN can filter by managerId/departmentId/employeeId");
-        }
-
-        if (hasRole(user, ROLE_MANAGER)) {
-            return allOf(
-                    assignedBy(user.getId()),
-                    createdBetween(f.getStartDate(), f.getEndDate())
-            );
-        }
-
-        if (hasRole(user, ROLE_EMPLOYEE)) {
-            return allOf(
-                    byEmployee(user.getId()),
-                    createdBetween(f.getStartDate(), f.getEndDate())
-            );
-        }
-
-        log.warn("User {} has no recognised active role; returning empty dashboard scope", user.getId());
-        return none();
+        return spec
+                .and(TaskSpecifications.withAssignedBy(f.getManagerId()))
+                .and(TaskSpecifications.withAssignee(f.getEmployeeId()));
     }
 
     // =====================================================================
@@ -307,13 +291,4 @@ public class DashboardServiceImpl implements DashboardService {
         return entries.stream().limit(ACTIVITY_LIMIT).toList();
     }
 
-    // =====================================================================
-    // Helpers
-    // =====================================================================
-
-    /** Principal roles hold only active roles (UserPrincipal#createUserPrincipal filters them). */
-    private static boolean hasRole(UserPrincipal principal, String role) {
-        return principal.getRoles() != null
-                && principal.getRoles().stream().anyMatch(role::equalsIgnoreCase);
-    }
 }

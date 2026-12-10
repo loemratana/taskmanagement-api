@@ -12,8 +12,10 @@ import com.ratana.task_management_api.common.pagination.PageResponse;
 import com.ratana.task_management_api.task.dto.response.TaskAssignmentResponse;
 import com.ratana.task_management_api.task.dto.response.TaskResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
+import com.ratana.task_management_api.report.dto.ReportFilter;
 import org.springframework.data.domain.Pageable;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,5 +57,6 @@ public interface TaskService {
 
     List<TaskAssignmentResponse> assignAdditionalUsers(UUID taskId, AssignMultipleUsersRequest request);
 
-    ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal);
+    /** KPIs for tasks the caller assigned, narrowed by {@code filter} and by due date ({@code from}/{@code to}, nullable). */
+    ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal, ReportFilter filter, LocalDate from, LocalDate to);
 }

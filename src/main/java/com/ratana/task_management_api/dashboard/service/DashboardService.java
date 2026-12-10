@@ -4,8 +4,6 @@ import com.ratana.task_management_api.dashboard.dto.request.DashboardFilter;
 import com.ratana.task_management_api.dashboard.dto.response.DashboardSummaryResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 
-import static com.ratana.task_management_api.dashboard.specification.DashboardSpecification.*;
-
 /**
  * Dashboard summary in a handful of queries, since each one is a network round trip:
  * <ol>

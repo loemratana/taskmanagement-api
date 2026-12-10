@@ -44,6 +44,7 @@ import com.ratana.task_management_api.task.repository.TaskSubmissionRepository;
 import com.ratana.task_management_api.user.repository.UserRepository;
 import com.ratana.task_management_api.infrastructure.security.SecurityUtils;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
+import com.ratana.task_management_api.report.dto.ReportFilter;
 import com.ratana.task_management_api.task.specification.TaskSpecifications;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -653,8 +654,9 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal) {
-        return taskKpiService.assignedKpi(SecurityUtils.orCurrentUser(userPrincipal));
+    public ManagerAssignedKpiResponse getAssignedKpi(UserPrincipal userPrincipal, ReportFilter filter, LocalDate from,
+                                                     LocalDate to) {
+        return taskKpiService.assignedKpi(SecurityUtils.orCurrentUser(userPrincipal), filter, from, to);
     }
 
     private TaskAssignmentResponse toAssignmentResponse(TaskAssignment assignment) {

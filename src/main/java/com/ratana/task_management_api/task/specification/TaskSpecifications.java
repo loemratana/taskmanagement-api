@@ -1,6 +1,7 @@
 package com.ratana.task_management_api.task.specification;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import com.ratana.task_management_api.task.dto.request.TaskFilterRequest;
 import com.ratana.task_management_api.task.enums.Priority;
 import com.ratana.task_management_api.task.enums.TaskStatus;
@@ -139,6 +140,72 @@ public final class TaskSpecifications {
         };
     }
 
+    /** The primary assignee holds this position. Unassigned tasks never match. */
+    public static Specification<Task> withAssigneePosition(UUID positionId) {
+        return (root, query, cb) -> positionId == null
+                ? cb.conjunction()
+                : cb.equal(root.join("assignee", JoinType.LEFT).get("position").get("id"), positionId);
+    }
+
+    public static Specification<Task> statusIn(Collection<TaskStatus> statuses) {
+        return (root, query, cb) -> statuses == null || statuses.isEmpty()
+                ? cb.conjunction()
+                : root.get("status").in(statuses);
+    }
+
+    /**
+     * Created within [from, to], both days inclusive and either end open, with day boundaries in
+     * {@code zone} (the business timezone, not UTC). A range that ends before it starts matches nothing.
+     */
+    public static Specification<Task> createdBetween(LocalDate from, LocalDate to, ZoneId zone) {
+        return (root, query, cb) -> {
+            if (from == null && to == null) {
+                return cb.conjunction();
+            }
+            if (from != null && to != null && to.isBefore(from)) {
+                return cb.disjunction();
+            }
+            List<Predicate> predicates = new ArrayList<>();
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from.atStartOfDay(zone).toInstant()));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThan(root.get("createdAt"), to.plusDays(1).atStartOfDay(zone).toInstant()));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    /**
+     * The tasks the manager KPI counts: top-level tasks and group-task members (each member subtask is one
+     * person's task), never the group parent itself (a container: counting it too would count the work
+     * twice), and never CANCELLED.
+     */
+    public static Specification<Task> countedInKpi() {
+        return (root, query, cb) -> {
+            jakarta.persistence.criteria.Join<Task, Task> parent = root.join("parentTask", JoinType.LEFT);
+            return cb.and(
+                    cb.isFalse(root.get("groupTask")),
+                    cb.or(cb.isNull(parent.get("id")), cb.isTrue(parent.get("groupTask"))),
+                    cb.notEqual(root.get("status"), TaskStatus.CANCELLED));
+        };
+    }
+
+    /** Loads the assignee and their position with the tasks (entity queries only; a COUNT must not fetch). */
+    public static Specification<Task> fetchAssigneeWithPosition() {
+        return (root, query, cb) -> {
+            if (query != null && query.getResultType() == Task.class) {
+                root.fetch("assignee", JoinType.LEFT).fetch("position", JoinType.LEFT);
+            }
+            return cb.conjunction();
+        };
+    }
+
+    /** Matches nothing: for a scope that resolves to no tasks. */
+    public static Specification<Task> none() {
+        return (root, query, cb) -> cb.disjunction();
+    }
+
     public static Specification<Task> withCreator(UUID creatorId) {
         return (root, query, cb) -> creatorId == null
                 ? cb.conjunction()
@@ -232,6 +299,7 @@ public final class TaskSpecifications {
         return withStatus(filter.getTaskStatus())
                 .and(withPriority(filter.getPriority()))
                 .and(withDepartment(filter.getDepartmentId()))
+                .and(withAssigneePosition(filter.getPositionId()))
                 .and(withAssignee(filter.getAssigneeId()))
                 .and(withCreator(filter.getCreatedById()))
                 .and(withAssignedBy(filter.getAssignedById()))

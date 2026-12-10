@@ -87,15 +87,6 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
     @Query("SELECT t FROM Task t WHERE t.active = true AND t.status NOT IN :terminalStatuses AND t.assignee IS NOT NULL")
     List<Task> findActiveNonTerminalWithAssignee(@Param("terminalStatuses") List<TaskStatus> terminalStatuses);
 
-    /** Manager KPI source: active top-level, non-cancelled tasks the given user assigned (matches the dashboard tiles). */
-    @EntityGraph(attributePaths = {"assignee", "assignee.position"})
-    // Top-level tasks plus group-task members (each member is one person's task). The group parent
-    // is left out: it's a container, and counting it as well would count the work twice.
-    @Query("SELECT t FROM Task t LEFT JOIN t.parentTask p WHERE t.active = true AND t.assignedBy.id = :assignedById "
-            + "AND t.groupTask = false AND (p IS NULL OR p.groupTask = true) "
-            + "AND t.status <> com.ratana.task_management_api.task.enums.TaskStatus.CANCELLED")
-    List<Task> findActiveByAssignedById(@Param("assignedById") UUID assignedById);
-
     /**
      * Overdue alerts: active, non-group tasks due on {@code dueDate} that still owe work. Group parents
      * are left out — each member's subtask is alerted on its own.

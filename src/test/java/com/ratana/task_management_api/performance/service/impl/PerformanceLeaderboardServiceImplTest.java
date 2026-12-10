@@ -7,7 +7,12 @@ import com.ratana.task_management_api.performance.service.PerformanceScoreCalcul
 import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.organization.entity.Department;
+import com.ratana.task_management_api.organization.entity.Position;
 import com.ratana.task_management_api.organization.repository.DepartmentRepository;
+import com.ratana.task_management_api.organization.repository.PositionRepository;
+import com.ratana.task_management_api.report.ReportPermissions;
+import com.ratana.task_management_api.report.ReportScopeResolver;
+import com.ratana.task_management_api.report.dto.ReportFilter;
 import com.ratana.task_management_api.performance.config.PerformanceProperties;
 import com.ratana.task_management_api.performance.dto.PerformanceLeaderboardResponse;
 import com.ratana.task_management_api.performance.dto.PerformanceLeaderboardResponse.Entry;
@@ -25,6 +30,8 @@ import com.ratana.task_management_api.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -50,6 +57,7 @@ class PerformanceLeaderboardServiceImplTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final TaskRepository taskRepository = mock(TaskRepository.class);
     private final TaskSubmissionRepository submissionRepository = mock(TaskSubmissionRepository.class);
+    private final PositionRepository positionRepository = mock(PositionRepository.class);
     private PerformanceLeaderboardService service;
 
     private final UUID departmentId = UUID.randomUUID();
@@ -62,7 +70,8 @@ class PerformanceLeaderboardServiceImplTest {
         PerformanceScoreCalculator calculator = new PerformanceScoreCalculator(properties);
         PerformanceFactsLoader factsLoader =
                 new PerformanceFactsLoader(taskRepository, submissionRepository, calculator, properties);
-        service = new PerformanceLeaderboardServiceImpl(departmentRepository, userRepository, factsLoader,
+        ReportScopeResolver scopeResolver = new ReportScopeResolver(departmentRepository, positionRepository);
+        service = new PerformanceLeaderboardServiceImpl(departmentRepository, scopeResolver, userRepository, factsLoader,
                 calculator, properties, clock);
 
         Department department = new Department();
@@ -70,6 +79,11 @@ class PerformanceLeaderboardServiceImplTest {
         department.setName("IT");
         when(departmentRepository.findById(departmentId)).thenReturn(Optional.of(department));
         when(actor.getDepartmentId()).thenReturn(departmentId);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Specification<User> anyUserSpec() {
+        return any(Specification.class);
     }
 
     private static User user(String name) {
@@ -98,7 +112,7 @@ class PerformanceLeaderboardServiceImplTest {
         User onTime = user("On Time");
         User late = user("Always Late");
         User newcomer = user("Newcomer");
-        when(userRepository.findByDepartmentId(departmentId)).thenReturn(List.of(late, newcomer, onTime));
+        when(userRepository.findAll(anyUserSpec())).thenReturn(List.of(late, newcomer, onTime));
 
         List<Task> tasks = new ArrayList<>();
         List<TaskSubmission> submissions = new ArrayList<>();
@@ -119,6 +133,8 @@ class PerformanceLeaderboardServiceImplTest {
 
         assertThat(response.from()).isEqualTo(LocalDate.of(2026, 11, 1));
         assertThat(response.to()).isEqualTo(LocalDate.of(2026, 11, 30));
+        // The app draws the score parts from these, so they must match the configured weights.
+        assertThat(response.weights()).isEqualTo(new PerformanceLeaderboardResponse.Weights(30, 25, 20, 15, 10));
         List<Entry> entries = response.entries();
         assertThat(entries).extracting(Entry::fullName).containsExactly("On Time", "Always Late", "Newcomer");
         assertThat(entries).extracting(Entry::rank).containsExactly(1, 2, null);
@@ -142,6 +158,46 @@ class PerformanceLeaderboardServiceImplTest {
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> PerformanceLeaderboardServiceImpl.resolvePeriod(PerformancePeriod.MONTHLY, 2026, 13, TODAY))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    @DisplayName("Without reports:view:all, another department is refused")
+    void otherDepartment_forbidden() {
+        when(actor.getId()).thenReturn(UUID.randomUUID());
+        assertThatThrownBy(() -> service.leaderboard(new ReportFilter(UUID.randomUUID(), null), null, null, null, actor))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("With reports:view:all, a position can be ranked across the whole company")
+    void positionAcrossCompany() {
+        Position developer = new Position();
+        developer.setId(UUID.randomUUID());
+        developer.setName("Developer");
+        when(positionRepository.findById(developer.getId())).thenReturn(Optional.of(developer));
+        when(actor.hasPermission(ReportPermissions.REPORTS_VIEW_ALL)).thenReturn(true);
+        when(userRepository.findAll(anyUserSpec())).thenReturn(List.of(user("Dev")));
+
+        PerformanceLeaderboardResponse response =
+                service.leaderboard(new ReportFilter(null, developer.getId()), null, null, null, actor);
+
+        assertThat(response.departmentId()).isNull();
+        assertThat(response.positionName()).isEqualTo("Developer");
+        assertThat(response.entries()).extracting(Entry::fullName).containsExactly("Dev");
+    }
+
+    @Test
+    @DisplayName("No filter: the whole company for reports:view:all, the own department for everyone else")
+    void noFilter_default() {
+        when(actor.getId()).thenReturn(UUID.randomUUID());
+        when(userRepository.findAll(anyUserSpec())).thenReturn(List.of(user("Someone")));
+
+        assertThat(service.leaderboard(new ReportFilter(), null, null, null, actor).departmentId()).isEqualTo(departmentId);
+
+        when(actor.hasPermission(ReportPermissions.REPORTS_VIEW_ALL)).thenReturn(true);
+        PerformanceLeaderboardResponse companyWide = service.leaderboard(new ReportFilter(), null, null, null, actor);
+        assertThat(companyWide.departmentId()).isNull();
+        assertThat(companyWide.positionId()).isNull();
     }
 
     @Test

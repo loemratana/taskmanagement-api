@@ -104,6 +104,7 @@ type TaskSearchParams = {
   taskStatus?: TaskStatus
   priority?: Priority
   departmentId?: string   // UUID
+  positionId?: string     // UUID, the primary assignee's position
   assigneeId?: string     // UUID
   createdById?: string    // UUID
   titleContains?: string  // case-insensitive substring match on title
@@ -194,3 +195,71 @@ APPROVED    → DONE
 DONE        → (terminal)
 CANCELLED   → (terminal)
 ```
+
+---
+
+## Reports and performance: department / position filter
+
+Every report and performance endpoint accepts the same two optional query params (`ReportFilter`). They combine with AND, and either can be left out.
+
+| Param | Type | Notes |
+|---|---|---|
+| `departmentId` | uuid | Only this department |
+| `positionId` | uuid | Only this position |
+
+### Who may use which values
+
+Permission `reports:view:all` (seeded in `V35`, granted to ADMIN) controls the full view. The ADMIN role always counts as holding it. Grant it to any other role that needs the same view (HR, a reporting role).
+
+| Caller | Allowed |
+|---|---|
+| ADMIN, or holds `reports:view:all` | Any department, any position, or both. With neither: the whole company. |
+| Everyone else | Their own department or one they manage, optionally narrowed to a position in it. Default (no `departmentId`): their own department. |
+
+Errors:
+- `403`: a department, or a position, outside the caller's own and managed departments.
+- `400`: `positionId` belongs to a different department than `departmentId`. Also returned when the caller has no department of their own and gives no `departmentId`, unless they manage exactly one department (that one is used).
+- `404`: unknown `departmentId` or `positionId`.
+
+The rule lives in one place on the server, `report/ReportScopeResolver`.
+
+### Endpoints
+
+| Endpoint | Who | `departmentId` means | `positionId` means | Other params | No filter gives |
+|---|---|---|---|---|---|
+| `GET /api/v1/performance/leaderboard` | signed in; the scope rule above applies | the person's department | the person's position | `from`, `to` (yyyy-MM-dd, inclusive; default: the current month), `limit` | whole company (full view) / own department (everyone else) |
+| `GET /api/v1/dashboard/summary` | ADMIN or `reports:view:all` (`403` otherwise) | the task's department | the primary assignee's position | `managerId` (tasks that user assigned), `employeeId` (primary assignee or collaborator), `startDate`, `endDate` (created date, business timezone Asia/Phnom_Penh) | whole company |
+| `GET /api/v1/tasks/me/assigned-kpi` | signed in; covers only tasks the caller assigned, so any value is allowed | the task's department | the primary assignee's position | `from`, `to` (due date, inclusive) | every task the caller assigned |
+| `GET /api/v1/tasks`, `GET /api/v1/tasks/counts` | signed in; the usual task visibility scope applies | the task's department | the primary assignee's position | see Search tasks | — |
+
+Examples:
+
+```
+GET /api/v1/performance/leaderboard?positionId=<uuid>&from=2026-12-01&to=2026-12-31
+GET /api/v1/dashboard/summary?departmentId=<uuid>&positionId=<uuid>
+GET /api/v1/tasks/me/assigned-kpi?departmentId=<uuid>&from=2026-12-01&to=2026-12-31
+```
+
+### Leaderboard response
+
+`departmentId` / `departmentName` are `null` when the ranking isn't limited to one department, and `positionId` / `positionName` are `null` when it isn't limited to one position. `departmentAverage` is the average raw score of the people listed. Scores blend toward a fixed baseline for people with few tasks, so they compare fairly across departments.
+
+```json
+{
+  "departmentId": "uuid | null",
+  "departmentName": "string | null",
+  "positionId": "uuid | null",
+  "positionName": "string | null",
+  "period": null,
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "departmentAverage": 78.4,
+  "minTasksForRating": 3,
+  "weights": { "onTime": 30, "quality": 25, "completion": 20, "overdue": 15, "speed": 10 },
+  "entries": [ /* rated people by rank, then the unrated by name */ ]
+}
+```
+
+### Pick lists
+
+Use `GET /api/v1/departments/tree` (active departments → positions → members). Any signed-in user can read it. `GET /api/v1/positions` is ADMIN-only at the URL level, so a non-admin holding `reports:view:all` gets `403` there.

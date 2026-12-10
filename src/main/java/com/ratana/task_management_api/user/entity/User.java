@@ -2,11 +2,13 @@ package com.ratana.task_management_api.user.entity;
 
 import com.ratana.task_management_api.organization.entity.Department;
 import com.ratana.task_management_api.organization.entity.Position;
+import com.ratana.task_management_api.infrastructure.storage.AvatarUrlConverter;
 import com.ratana.task_management_api.rbac.entity.Role;
 
 
 import com.ratana.task_management_api.user.enums.UserStatus;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -83,6 +85,8 @@ public class User  {
     @JoinColumn(name = "manager_id")
     private User manager;
 
+    /* Rebuilt with the current MinIO public endpoint on read, so old uploads survive an endpoint change. */
+    @Convert(converter = AvatarUrlConverter.class)
     @Column(name = "avatar_url", columnDefinition = "TEXT")
     private String avatarUrl;
 

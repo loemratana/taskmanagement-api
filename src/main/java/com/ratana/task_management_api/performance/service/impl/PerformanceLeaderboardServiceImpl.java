@@ -8,7 +8,12 @@ import com.ratana.task_management_api.common.exception.BadRequestException;
 import com.ratana.task_management_api.common.exception.ResourceNotFoundException;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
 import com.ratana.task_management_api.organization.entity.Department;
+import com.ratana.task_management_api.organization.entity.Position;
 import com.ratana.task_management_api.organization.repository.DepartmentRepository;
+import com.ratana.task_management_api.report.ReportScope;
+import com.ratana.task_management_api.report.ReportScopeResolver;
+import com.ratana.task_management_api.report.dto.ReportFilter;
+import com.ratana.task_management_api.user.specification.UserSpecifications;
 import com.ratana.task_management_api.performance.config.PerformanceProperties;
 import com.ratana.task_management_api.performance.dto.PerformanceLeaderboardResponse;
 import com.ratana.task_management_api.performance.dto.PerformanceLeaderboardResponse.Entry;
@@ -41,6 +46,7 @@ import java.util.stream.Collectors;
 public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboardService {
 
     private final DepartmentRepository departmentRepository;
+    private final ReportScopeResolver scopeResolver;
     private final UserRepository userRepository;
     private final PerformanceFactsLoader factsLoader;
     private final PerformanceScoreCalculator calculator;
@@ -52,12 +58,18 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
     public PerformanceLeaderboardResponse leaderboard(UUID departmentId, PerformancePeriod periodType, Integer year,
                                                       Integer number, Integer limit, UserPrincipal actor) {
         LocalDate today = today();
-        return build(departmentId, resolvePeriod(periodType, year, number, today), today, limit, actor);
+        UUID deptId = departmentId != null ? departmentId : actor != null ? actor.getDepartmentId() : null;
+        if (deptId == null) {
+            throw new BadRequestException("You don't belong to a department, so departmentId is required.");
+        }
+        Department department = departmentRepository.findById(deptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found: " + deptId));
+        return build(department, null, resolvePeriod(periodType, year, number, today), today, limit);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PerformanceLeaderboardResponse leaderboard(UUID departmentId, LocalDate from, LocalDate to, Integer limit,
+    public PerformanceLeaderboardResponse leaderboard(ReportFilter filter, LocalDate from, LocalDate to, Integer limit,
                                                       UserPrincipal actor) {
         LocalDate today = today();
         YearMonth thisMonth = YearMonth.from(today);
@@ -66,25 +78,23 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
         if (start.isAfter(end)) {
             throw new BadRequestException("from must be on or before to.");
         }
-        return build(departmentId, new Period(null, start, end), today, limit, actor);
+        ReportScope scope = scopeResolver.resolve(actor, filter);
+        return build(scope.department(), scope.position(), new Period(null, start, end), today, limit);
     }
 
     private LocalDate today() {
         return LocalDate.now(clock.withZone(properties.zone()));
     }
 
-    private PerformanceLeaderboardResponse build(UUID departmentId, Period period, LocalDate today, Integer limit,
-                                                 UserPrincipal actor) {
-        UUID deptId = departmentId != null ? departmentId : actor != null ? actor.getDepartmentId() : null;
-        if (deptId == null) {
-            throw new BadRequestException("You don't belong to a department, so departmentId is required.");
-        }
-        Department department = departmentRepository.findById(deptId)
-                .orElseThrow(() -> new ResourceNotFoundException("Department not found: " + deptId));
-
-        List<User> members = userRepository.findByDepartmentId(deptId).stream()
-                .filter(User::isAccountEnabled)
-                .toList();
+    /** {@code department} / {@code position}: null = not limited by it. */
+    private PerformanceLeaderboardResponse build(Department department, Position position, Period period,
+                                                 LocalDate today, Integer limit) {
+        UUID deptId = department != null ? department.getId() : null;
+        UUID positionId = position != null ? position.getId() : null;
+        List<User> members = userRepository.findAll(UserSpecifications.inDepartment(deptId)
+                .and(UserSpecifications.hasPosition(positionId))
+                .and(UserSpecifications.accountEnabled())
+                .and(UserSpecifications.fetchPosition()));
         Set<UUID> memberIds = members.stream().map(User::getId).collect(Collectors.toSet());
         Map<UUID, List<TaskFacts>> factsByMember = factsLoader.factsByPerson(memberIds, period.from(), period.to(), today);
 
@@ -96,23 +106,32 @@ public class PerformanceLeaderboardServiceImpl implements PerformanceLeaderboard
                 .filter(score -> score.raw() != null)
                 .mapToDouble(MemberScore::raw)
                 .average();
-        Double departmentAverage = average.isPresent() ? average.getAsDouble() : null;
+        Double groupAverage = average.isPresent() ? average.getAsDouble() : null;
 
         List<Entry> entries = rank(members, scores);
         if (limit != null && limit > 0 && entries.size() > limit) {
             entries = entries.subList(0, limit);
         }
 
-        log.debug("Leaderboard for department {} {} {}..{}: {} member(s), average {}",
-                deptId, period.type(), period.from(), period.to(), members.size(), departmentAverage);
+        log.debug("Leaderboard for department {} position {} {} {}..{}: {} member(s), average {}",
+                deptId, positionId, period.type(), period.from(), period.to(), members.size(), groupAverage);
         return PerformanceLeaderboardResponse.builder()
                 .departmentId(deptId)
-                .departmentName(department.getName())
+                .departmentName(department != null ? department.getName() : null)
+                .positionId(positionId)
+                .positionName(position != null ? position.getName() : null)
                 .period(period.type())
                 .from(period.from())
                 .to(period.to())
-                .departmentAverage(PerformanceScoreCalculator.round(departmentAverage))
+                .departmentAverage(PerformanceScoreCalculator.round(groupAverage))
                 .minTasksForRating(properties.minTasksForRating())
+                .weights(PerformanceLeaderboardResponse.Weights.builder()
+                        .onTime(properties.onTimeWeight())
+                        .quality(properties.qualityWeight())
+                        .completion(properties.completionWeight())
+                        .overdue(properties.overdueWeight())
+                        .speed(properties.speedWeight())
+                        .build())
                 .entries(entries)
                 .build();
     }

@@ -7,6 +7,8 @@ import com.ratana.task_management_api.task.dto.response.ManagerAssignedKpiRespon
 import com.ratana.task_management_api.task.entity.Task;
 import com.ratana.task_management_api.task.enums.TaskStatus;
 import com.ratana.task_management_api.task.repository.TaskRepository;
+import com.ratana.task_management_api.task.specification.TaskSpecifications;
+import com.ratana.task_management_api.report.dto.ReportFilter;
 import com.ratana.task_management_api.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +31,12 @@ public class TaskKpiServiceImpl implements TaskKpiService {
 
     private static final int TOP_PERFORMER_LIMIT = 10;
 
+    /** Days in the completions chart with no date range. */
+    private static final int DEFAULT_CHART_DAYS = 7;
+
+    /** Longest completions chart for a date range; a longer range shows its last days. */
+    private static final int MAX_CHART_DAYS = 31;
+
     private final TaskRepository taskRepository;
 
     /** Day boundaries for KPI stats (overdue, weekly completions) follow the business timezone. */
@@ -36,8 +44,16 @@ public class TaskKpiServiceImpl implements TaskKpiService {
 
     @Override
     @Transactional(readOnly = true)
-    public ManagerAssignedKpiResponse assignedKpi(UserPrincipal actor) {
-        List<Task> tasks = taskRepository.findActiveByAssignedById(actor.getId());
+    public ManagerAssignedKpiResponse assignedKpi(UserPrincipal actor, ReportFilter filter, LocalDate from, LocalDate to) {
+        ReportFilter f = filter != null ? filter : new ReportFilter();
+        // Only the caller's own assigned tasks, so department and position just narrow them: no scope check.
+        List<Task> tasks = taskRepository.findAll(TaskSpecifications.withAssignedBy(actor.getId())
+                .and(TaskSpecifications.activeOnly())
+                .and(TaskSpecifications.countedInKpi())
+                .and(TaskSpecifications.dueBetween(from, to))
+                .and(TaskSpecifications.withDepartment(f.getDepartmentId()))
+                .and(TaskSpecifications.withAssigneePosition(f.getPositionId()))
+                .and(TaskSpecifications.fetchAssigneeWithPosition()));
         LocalDate today = businessClock.today();
 
         long overdue = tasks.stream().filter(task -> task.isOverdueOn(today)).count();
@@ -72,8 +88,7 @@ public class TaskKpiServiceImpl implements TaskKpiService {
                 .filter(task -> task.getStatus().isCompleted() && task.getCompletedAt() != null)
                 .collect(Collectors.groupingBy(task -> completionDate(task), Collectors.counting()));
         List<ManagerAssignedKpiResponse.DailyCompletion> weekly = new ArrayList<>();
-        for (int daysAgo = 6; daysAgo >= 0; daysAgo--) {
-            LocalDate day = today.minusDays(daysAgo);
+        for (LocalDate day : chartDays(from, to, today)) {
             weekly.add(new ManagerAssignedKpiResponse.DailyCompletion(day, completionsByDay.getOrDefault(day, 0L)));
         }
 
@@ -113,6 +128,21 @@ public class TaskKpiServiceImpl implements TaskKpiService {
                 .completionRate(percent(completed.size(), memberTasks.size()))
                 .onTimeRate(percent(onTime, completed.size()))
                 .build();
+    }
+
+    /**
+     * The days the completions chart covers. No range: the last 7 days. With a range: from its start
+     * (or 30 days before its end) to its end, never past today, at most 31 days. An empty list when the
+     * range lies wholly in the future or is inverted.
+     */
+    static List<LocalDate> chartDays(LocalDate from, LocalDate to, LocalDate today) {
+        if (from == null && to == null) {
+            return today.minusDays(DEFAULT_CHART_DAYS - 1L).datesUntil(today.plusDays(1)).toList();
+        }
+        LocalDate end = to == null || to.isAfter(today) ? today : to;
+        LocalDate earliest = end.minusDays(MAX_CHART_DAYS - 1L);
+        LocalDate start = from == null || from.isBefore(earliest) ? earliest : from;
+        return start.isAfter(end) ? List.of() : start.datesUntil(end.plusDays(1)).toList();
     }
 
     private LocalDate completionDate(Task task) {

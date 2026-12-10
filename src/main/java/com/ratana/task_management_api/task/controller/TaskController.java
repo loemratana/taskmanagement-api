@@ -19,6 +19,7 @@ import com.ratana.task_management_api.task.dto.response.TaskCommentResponse;
 import com.ratana.task_management_api.task.dto.response.TaskLogResponse;
 import com.ratana.task_management_api.task.dto.response.TaskResponse;
 import com.ratana.task_management_api.infrastructure.security.UserPrincipal;
+import com.ratana.task_management_api.report.dto.ReportFilter;
 import com.ratana.task_management_api.task.service.TaskAuditService;
 import com.ratana.task_management_api.task.service.TaskCommentService;
 import com.ratana.task_management_api.task.service.TaskReviewerService;
@@ -34,6 +35,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -48,8 +50,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -172,11 +176,17 @@ public class TaskController {
 
     @GetMapping(value = "/me/assigned-kpi", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "KPIs for tasks I assigned",
-            description = "Status counts, overdue count, per-assignee workload and performance, and completions over "
-                    + "the last 7 days, for active tasks the caller assigned.")
+            description = "Status counts, overdue count, per-assignee workload and performance, and daily completions, "
+                    + "for active tasks the caller assigned. departmentId (the task's) and positionId (the assignee's) "
+                    + "narrow them; as these are the caller's own tasks, any value is allowed. With from/to (inclusive, either may be left open) only tasks "
+                    + "due in that range count, and the completions run across the range (its last 31 days at most); "
+                    + "without them every task counts and the completions cover the last 7 days.")
     public ResponseEntity<ApiResponse<ManagerAssignedKpiResponse>> getAssignedKpi(
-            @AuthenticationPrincipal UserPrincipal principal) {
-        return ResponseEntity.ok(ApiResponse.success(taskService.getAssignedKpi(principal)));
+            @AuthenticationPrincipal UserPrincipal principal,
+            @ParameterObject @ModelAttribute ReportFilter filter,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(ApiResponse.success(taskService.getAssignedKpi(principal, filter, from, to)));
     }
 
     @PatchMapping("/{id}/status")

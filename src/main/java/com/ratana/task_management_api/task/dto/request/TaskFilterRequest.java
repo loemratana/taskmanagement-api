@@ -20,6 +20,8 @@ public class TaskFilterRequest {
     private Priority priority;
 
     private UUID  departmentId;
+    /** Only tasks whose primary assignee holds this position. */
+    private UUID positionId;
     private UUID assigneeId;
     private UUID  createdById;
     /** Tasks this user assigned (Task.assignedBy). */
